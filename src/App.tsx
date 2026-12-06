@@ -527,7 +527,7 @@ function App() {
                 </div>
                 <div className="review-token">
                   <div className="review-avatar">
-                    {logoPreview ? <img src={logoPreview} alt="Token logo" /> : (form.symbol || "?").slice(0, 1)}
+                    {logoPreview ? <img src={logoPreview} alt="Token logo" /> : Array.from(form.symbol || "?")[0]}
                   </div>
                   <div><strong>{form.name || "Unnamed token"}</strong><span>${form.symbol || "SYMBOL"}</span></div>
                 </div>
@@ -616,7 +616,7 @@ function App() {
             <span className="preview-label">NOT DEPLOYED</span>
           </div>
           <div className="preview-card">
-            <div className="token-avatar">{logoPreview ? <img src={logoPreview} alt="Token logo preview" /> : form.symbol ? form.symbol.slice(0, 1) : "?"}</div>
+            <div className="token-avatar">{logoPreview ? <img src={logoPreview} alt="Token logo preview" /> : form.symbol ? Array.from(form.symbol)[0] : "?"}</div>
             <div className="preview-main">
               <div className="preview-title">{form.name || "Your token name"} <span>{form.symbol ? `$${form.symbol}` : "$SYMBOL"}</span></div>
               <p>{form.description || "Your project description will appear here once you add it in Token Studio."}</p>
