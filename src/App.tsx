@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel";
+import YourLaunches, { type LocalLaunch } from "./YourLaunches";
 import { uploadTokenMetadata } from "./metadata";
 import { createWalletClient, custom, defineChain, formatEther, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
@@ -75,6 +76,15 @@ function App() {
   const [launchStatus, setLaunchStatus] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
   const [launchedToken, setLaunchedToken] = useState("");
+  const [localLaunches, setLocalLaunches] = useState<LocalLaunch[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("montra-strategy.launches.v1");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const handleLaunchConfigSelection = useCallback((config: LaunchConfigSummary | null) => {
     setLaunchConfig(config);
     setPreflightStatus("");
@@ -313,6 +323,19 @@ function App() {
       );
       setTransactionHash(result.transactionHash);
       setLaunchedToken(result.token);
+      const record: LocalLaunch = {
+        token: result.token,
+        tx: result.transactionHash,
+        name: preparedLaunch.params.name,
+        symbol: preparedLaunch.params.symbol,
+        quote: launchConfig?.quote ?? "HYPE",
+        at: Date.now()
+      };
+      setLocalLaunches((prev) => {
+        const next = [record, ...prev.filter((l) => l.token.toLowerCase() !== record.token.toLowerCase())].slice(0, 50);
+        try { window.localStorage.setItem("montra-strategy.launches.v1", JSON.stringify(next)); } catch { /* storage unavailable */ }
+        return next;
+      });
       setLaunchStatus("Token berhasil diluncurkan dan event kontrak terverifikasi.");
     } catch (error) {
       console.error("[LAUNCH ERROR]", error);
@@ -366,6 +389,7 @@ function App() {
         <nav className={mobileMenu ? "nav-links open" : "nav-links"}>
           <a href="#how-it-works">How it works</a>
           <a href="#create-token" onClick={() => setShowForm(true)}>Create token</a>
+          <a href="#your-launches">Your launches</a>
           <a href="#about">About</a>
         </nav>
         <div className="nav-actions">
@@ -630,6 +654,13 @@ function App() {
             <div className="preview-state"><span className="preview-dot" /> Draft</div>
           </div>
         </section>
+
+        <YourLaunches
+          walletAddress={walletAddress}
+          localLaunches={localLaunches}
+          refreshKey={transactionHash}
+          onConnect={connectWallet}
+        />
 
         <section className="about-section" id="about">
           <div className="about-mark"><img className="about-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /></div>
