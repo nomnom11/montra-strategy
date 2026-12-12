@@ -128,7 +128,7 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
           const batchResults = await Promise.all(batch.map(readConfig));
           results.push(...batchResults);
         }
-        const active = results.filter((cfg) => cfg.exists && cfg.enabled && SUPPORTED_QUOTES.has(cfg.quote.toLowerCase()));
+        const active = results.filter((cfg) => cfg.exists && SUPPORTED_QUOTES.has(cfg.quote.toLowerCase()));
         if (!cancelled) {
           setConfigs(active);
           setSelectedId(active.length ? String(active[0].id) : "");
