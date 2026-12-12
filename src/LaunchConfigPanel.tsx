@@ -34,6 +34,9 @@ type ConfigOption = {
   quoteAddress: string;
   baseSupply: bigint;
   totalFeePips: bigint;
+  totalFeeMinPips: number;
+  protocolFeePips: number;
+  lpFeePips: number;
   windowSeconds: number;
   choice: LaunchChoice;
 };
@@ -58,7 +61,10 @@ const windowLabel = (seconds: number) =>
 
 export default function LaunchConfigPanel({ onSelectionChange }: Props) {
   const [configs, setConfigs] = useState<ConfigOption[]>([]);
-  const [selectedKey, setSelectedKey] = useState("");
+  const [selectedQuote, setSelectedQuote] = useState("HYPE");
+  const [selectedTier, setSelectedTier] = useState(0);
+  const [antiSnipeOn, setAntiSnipeOn] = useState(false);
+  const [selectedWindowSeconds, setSelectedWindowSeconds] = useState(30);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -73,8 +79,8 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
         const configRes = await fetch(`${API}/api/config`);
         if (!configRes.ok) throw new Error("Montra API config request failed.");
         const { menu } = await configRes.json();
-        const tierFee = new Map<number, number>(
-          (menu.tiers ?? []).map((t: { id: number; totalFeePips: number }) => [t.id, t.totalFeePips])
+        const tierInfo = new Map<number, { totalFeePips: number; totalFeeMinPips: number; protocolFeePips: number; lpFeePips: number }>(
+          (menu.tiers ?? []).map((t: { id: number; totalFeePips: number; totalFeeMinPips: number; protocolFeePips: number; lpFeePips: number }) => [t.id, t])
         );
         const windowSeconds = new Map<number, number>(
           (menu.windows ?? []).map((w: { id: number; length: number }) => [w.id, w.length])
@@ -88,13 +94,16 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
               const pair = await res.json();
               if (!pair.listed || !Array.isArray(pair.offers)) return [];
               return (pair.offers as Offer[])
-                .filter((offer) => tierFee.has(offer.tier) && windowSeconds.has(offer.window))
+                .filter((offer) => tierInfo.has(offer.tier) && windowSeconds.has(offer.window))
                 .map((offer): ConfigOption => ({
                   key: `${address.toLowerCase()}|${offer.tier}|${offer.window}`,
                   symbol,
                   quoteAddress: address,
                   baseSupply: BigInt(offer.baseSupply),
-                  totalFeePips: BigInt(tierFee.get(offer.tier) as number),
+                  totalFeePips: BigInt((tierInfo.get(offer.tier) as { totalFeePips: number }).totalFeePips),
+                  totalFeeMinPips: (tierInfo.get(offer.tier) as { totalFeeMinPips: number }).totalFeeMinPips,
+                  protocolFeePips: (tierInfo.get(offer.tier) as { protocolFeePips: number }).protocolFeePips,
+                  lpFeePips: (tierInfo.get(offer.tier) as { lpFeePips: number }).lpFeePips,
                   windowSeconds: windowSeconds.get(offer.window) as number,
                   choice: {
                     quote: address as LaunchChoice["quote"],
@@ -127,7 +136,6 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
 
         if (!cancelled) {
           setConfigs(active);
-          setSelectedKey(active.length ? active[0].key : "");
           if (!active.length) setError("No active launch configurations found.");
         }
       } catch (err) {
@@ -143,7 +151,22 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
     return () => { cancelled = true; };
   }, []);
 
-  const selected = configs.find((cfg) => cfg.key === selectedKey);
+  const quotes = [...new Set(configs.map((cfg) => cfg.symbol))];
+  const quoteConfigs = configs.filter((cfg) => cfg.symbol === selectedQuote);
+  const tiers = [...new Map(quoteConfigs.map((cfg) => [cfg.choice.tier, cfg])).values()]
+    .sort((a, b) => Number(a.totalFeePips - b.totalFeePips));
+  const windows = [...new Set(quoteConfigs.map((cfg) => cfg.windowSeconds))]
+    .filter((w) => w > 0)
+    .sort((a, b) => a - b);
+  const effectiveTier = tiers.some((t) => t.choice.tier === selectedTier)
+    ? selectedTier
+    : tiers[0]?.choice.tier;
+  const effectiveWindow = antiSnipeOn
+    ? (windows.includes(selectedWindowSeconds) ? selectedWindowSeconds : windows[0] ?? 0)
+    : 0;
+  const selected = quoteConfigs.find(
+    (cfg) => cfg.choice.tier === effectiveTier && cfg.windowSeconds === effectiveWindow
+  );
   useEffect(() => {
     if (!selected) {
       onSelectionChange(null);
@@ -183,17 +206,76 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
         <p className="config-message config-error">{error}</p>
       ) : (
         <>
-          <select id="montra-config" value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)}>
-            {[...new Set(configs.map((cfg) => cfg.symbol))].map((symbol) => (
-              <optgroup key={symbol} label={symbol}>
-                {configs.filter((cfg) => cfg.symbol === symbol).map((cfg) => (
-                  <option key={cfg.key} value={cfg.key}>
-                    {symbol} · {Number(cfg.totalFeePips) / 10000}% fee · anti-snipe {windowLabel(cfg.windowSeconds)}
-                  </option>
+          <div className="config-group">
+            <span className="config-group-label">Quote asset</span>
+            <div className="segmented wrap">
+              {quotes.map((symbol) => (
+                <button
+                  key={symbol}
+                  type="button"
+                  className={symbol === selectedQuote ? "segment active" : "segment"}
+                  onClick={() => setSelectedQuote(symbol)}
+                >
+                  {symbol}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="config-group">
+            <span className="config-group-label">Fee tier</span>
+            <div className="segmented">
+              {tiers.map((t) => (
+                <button
+                  key={t.choice.tier}
+                  type="button"
+                  className={t.choice.tier === effectiveTier ? "segment active" : "segment"}
+                  onClick={() => setSelectedTier(t.choice.tier)}
+                >
+                  {Number(t.totalFeePips) / 10000}%
+                </button>
+              ))}
+            </div>
+            {selected && (
+              <div className="fee-split">
+                <span>Each trade</span>
+                <b>{((Number(selected.totalFeePips) - selected.protocolFeePips) / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to holders, {(selected.protocolFeePips / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to Montra</b>
+                <span>Once grown</span>
+                <b>{((selected.totalFeeMinPips - selected.protocolFeePips - selected.lpFeePips) / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to holders, {(selected.lpFeePips / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to liquidity</b>
+                <span>Liquidity</span>
+                <b>Anyone may add more; the launch liquidity is locked for good</b>
+              </div>
+            )}
+          </div>
+
+          <div className="config-group">
+            <div className="antisnipe-head">
+              <span className="config-group-label big">Anti-snipe <small>Optional</small></span>
+              <div className="segmented small">
+                <button type="button" className={!antiSnipeOn ? "segment active" : "segment"} onClick={() => setAntiSnipeOn(false)}>Off</button>
+                <button type="button" className={antiSnipeOn ? "segment active" : "segment"} onClick={() => setAntiSnipeOn(true)}>On</button>
+              </div>
+            </div>
+            <p className="config-message">
+              Charge buys more just after launch. Buys pay a high rate that falls to your fee
+              per trade. Sales never pay it, and neither does your first buy. The extra goes to holders.
+            </p>
+            {antiSnipeOn && (
+              <div className="segmented wrap">
+                {windows.map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    className={w === effectiveWindow ? "segment active" : "segment"}
+                    onClick={() => setSelectedWindowSeconds(w)}
+                  >
+                    {windowLabel(w)}
+                  </button>
                 ))}
-              </optgroup>
-            ))}
-          </select>
+              </div>
+            )}
+          </div>
+
           {selected && (
             <div className="config-details">
               <span><small>BASE SUPPLY</small><b>{supply}</b></span>
