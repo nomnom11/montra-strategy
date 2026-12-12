@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel";
 import YourLaunches, { type LocalLaunch } from "./YourLaunches";
+import ExploreTokens from "./ExploreTokens";
 import { uploadTokenMetadata } from "./metadata";
 import { createWalletClient, custom, defineChain, formatEther, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
@@ -387,6 +388,7 @@ function App() {
           <span>MONTRA <b>STRATEGY</b></span>
         </a>
         <nav className={mobileMenu ? "nav-links open" : "nav-links"}>
+          <a href="#explore">Explore</a>
           <a href="#how-it-works">How it works</a>
           <a href="#create-token" onClick={() => setShowForm(true)}>Create token</a>
           <a href="#your-launches">Your launches</a>
@@ -454,6 +456,8 @@ function App() {
           <div><span className="stat-label">QUOTE ASSETS</span><strong>7 pairs</strong></div>
           <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
         </section>
+
+        <ExploreTokens />
 
         <section className="section how-section" id="how-it-works">
           <div className="section-heading">
