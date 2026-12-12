@@ -436,3 +436,32 @@ p { margin: 0; }
 }
 .change-badge.up { color: var(--mint-2); border-color: var(--border-strong); background: rgba(23,217,174,0.08); }
 .change-badge.down { color: var(--danger); border-color: rgba(255,138,138,0.35); background: rgba(255,138,138,0.06); }
+
+/* ---------- Segmented config controls ---------- */
+.config-group { display: flex; flex-direction: column; gap: 12px; }
+.config-group-label { font-size: 13px; font-weight: 700; color: var(--text); }
+.config-group-label.big { font-family: "Space Grotesk", sans-serif; font-size: 22px; }
+.config-group-label.big small { font-family: Inter, sans-serif; font-size: 12px; font-weight: 500; color: var(--faint); margin-left: 6px; }
+.segmented {
+  display: flex; gap: 4px; padding: 4px; border-radius: 14px;
+  background: rgba(0,0,0,0.4); border: 1px solid var(--border);
+}
+.segmented.wrap { flex-wrap: wrap; }
+.segmented.small { padding: 3px; }
+.segment {
+  flex: 1; border: 0; border-radius: 10px; padding: 12px 14px; white-space: nowrap;
+  font-weight: 700; font-size: 14px; color: var(--muted); background: transparent;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.segmented.wrap .segment { flex: 0 1 auto; }
+.segmented.small .segment { padding: 8px 18px; }
+.segment:hover { color: var(--text); }
+.segment.active {
+  color: #03241b;
+  background: linear-gradient(135deg, var(--mint-2), var(--mint) 60%, var(--mint-deep));
+  box-shadow: 0 6px 18px rgba(23,217,174,0.3);
+}
+.fee-split { display: grid; grid-template-columns: 110px 1fr; gap: 7px 16px; font-size: 13px; }
+.fee-split span { color: var(--faint); }
+.fee-split b { font-weight: 500; color: var(--muted); }
+.antisnipe-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
