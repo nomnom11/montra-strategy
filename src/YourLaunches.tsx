@@ -41,6 +41,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     if (!walletAddress) {
@@ -52,11 +53,21 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
       try {
         setLoading(true);
         setError("");
-        const res = await fetch(
-          `https://api.montramarkets.xyz/api/tokens?creator=${walletAddress}&limit=100`
-        );
-        if (!res.ok) throw new Error("Montra API request failed.");
-        const data = await res.json();
+        let data: { tokens?: ApiToken[] } | null = null;
+        let lastError = "";
+        for (let attempt = 0; attempt < 3 && !data; attempt++) {
+          try {
+            const res = await fetch(
+              `https://api.montramarkets.xyz/api/tokens?creator=${walletAddress}&limit=50`
+            );
+            if (!res.ok) throw new Error(`Montra API error ${res.status}.`);
+            data = await res.json();
+          } catch (err) {
+            lastError = err instanceof Error ? err.message : "Network error.";
+            if (attempt < 2) await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          }
+        }
+        if (!data) throw new Error(lastError || "Could not load your tokens.");
         if (!cancelled) setTokens(Array.isArray(data.tokens) ? data.tokens : []);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not load your tokens.");
@@ -65,7 +76,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
       }
     })();
     return () => { cancelled = true; };
-  }, [walletAddress, refreshKey]);
+  }, [walletAddress, refreshKey, reloadTick]);
 
   const apiAddresses = new Set(tokens.map((t) => t.address.toLowerCase()));
   const pending = localLaunches.filter((l) => !apiAddresses.has(l.token.toLowerCase()));
@@ -101,8 +112,12 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
         </div>
       ) : loading ? (
         <p className="config-message">Loading your tokens from Montra…</p>
-      ) : error ? (
-        <p className="config-message config-error">{error}</p>
+      ) : error && total === 0 ? (
+        <div className="launches-empty">
+          <h3>Could not load your tokens.</h3>
+          <p>{error} The Montra API may be busy — try again in a moment.</p>
+          <button className="primary-button" onClick={() => setReloadTick((n) => n + 1)}>Try again</button>
+        </div>
       ) : total === 0 ? (
         <div className="launches-empty">
           <div className="empty-icon"><Rocket size={22} /></div>
