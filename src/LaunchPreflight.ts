@@ -4,12 +4,14 @@ import {
   http,
   parseAbi,
   stringToHex,
+  zeroHash,
   type Abi,
   type Address,
   type Hex
 } from "viem";
 
 import factoryAbiJson from "./abis/LaunchFactory.json";
+import termsAbiJson from "./abis/LaunchTerms.json";
 
 const REGISTRY = "0xF1E2FA75422F889e565F3142bdbf60B28dce2aa7" as const;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -22,7 +24,12 @@ const registryAbi = [{
   outputs: [{ name: "", type: "address" }]
 }] as const;
 
-const factoryAbi = factoryAbiJson as Abi;
+// The terms book's errors join the factory's so a refusal reads by name.
+const factoryAbi = [
+  ...(factoryAbiJson as Abi),
+  ...(termsAbiJson as Abi).filter((entry) => entry.type === "error")
+] as Abi;
+const termsAbi = termsAbiJson as Abi;
 
 const erc20Abi = parseAbi([
   "function balanceOf(address owner) view returns (uint256)",
@@ -79,10 +86,35 @@ export type LaunchParams = {
   };
 };
 
+// launchWith choice (Montra terms book): the quote pair plus the book's
+// epoch/shape/tier/window ids and the pair's current opening tick.
+export type LaunchChoice = {
+  quote: Address;
+  epoch: number;
+  shape: number;
+  tier: number;
+  window: number;
+  openTick: number;
+  slackTicks: number;
+  ext: Hex;
+};
+
+type MenuOfResult = [
+  { openTick: number },
+  { shapeId: number; exists: boolean },
+  unknown,
+  { totalFeePips: number }[],
+  number[],
+  unknown,
+  number[],
+  boolean
+];
+
 export async function runLaunchPreflight(
   account: Address,
   params: LaunchParams,
-  expectedConfig: { baseSupply: bigint; totalFeePips: bigint; quoteAddress: Address }
+  expectedConfig: { baseSupply: bigint; totalFeePips: bigint; quoteAddress: Address },
+  choice: LaunchChoice
 ) {
   if (params.feeRecipients.length !== params.feeShares.length) {
     throw new Error("Fee recipients and fee shares must have equal lengths.");
@@ -90,6 +122,14 @@ export async function runLaunchPreflight(
 
   if (!/^0x[0-9a-fA-F]{64}$/.test(params.salt)) {
     throw new Error("Invalid launch salt.");
+  }
+
+  if (params.configId !== 0n) {
+    throw new Error("launchWith requires configId 0; the choice names the terms.");
+  }
+
+  if (choice.quote.toLowerCase() !== expectedConfig.quoteAddress.toLowerCase()) {
+    throw new Error("Choice quote differs from the selected configuration.");
   }
 
   const factoryAddress = await publicClient.readContract({
@@ -108,7 +148,7 @@ export async function runLaunchPreflight(
     throw new Error("Factory address from Registry has no contract bytecode.");
   }
 
-  const [enabled, launchFeeRaw, configRaw] = await Promise.all([
+  const [enabled, launchFeeRaw, bookAddress] = await Promise.all([
     publicClient.readContract({
       address: factoryAddress,
       abi: factoryAbi,
@@ -122,89 +162,75 @@ export async function runLaunchPreflight(
     publicClient.readContract({
       address: factoryAddress,
       abi: factoryAbi,
-      functionName: "getConfig",
-      args: [params.configId]
+      functionName: "terms"
     })
   ]);
 
   const launchFee = launchFeeRaw as bigint;
-  const config = configRaw as {
-    moduleSetId: bigint;
-    exists: boolean;
-    enabled: boolean;
-    quote: Address;
-    baseSupply: bigint;
-    totalFeePips: bigint;
-  };
-
-  const moduleSet = await publicClient.readContract({
-    address: factoryAddress,
-    abi: factoryAbi,
-    functionName: "getModuleSet",
-    args: [config.moduleSetId]
-  }) as {
-    hook: Address;
-    tokenMaster: Address;
-    splitterMaster: Address;
-    exists: boolean;
-  };
-
-  if (!moduleSet.exists) {
-    throw new Error("Selected Module Set does not exist.");
-  }
-
-  const moduleAddresses = [
-    moduleSet.hook,
-    moduleSet.tokenMaster,
-    moduleSet.splitterMaster
-  ];
-
-  for (const moduleAddress of moduleAddresses) {
-    if (moduleAddress.toLowerCase() === ZERO_ADDRESS.toLowerCase()) {
-      throw new Error("Module Set contains a zero module address.");
-    }
-
-    const moduleCode = await publicClient.getBytecode({
-      address: moduleAddress
-    });
-
-    if (!moduleCode || moduleCode === "0x") {
-      throw new Error("A Module Set contract has no bytecode.");
-    }
-  }
 
   if (!enabled) {
     throw new Error("Factory launch is currently disabled.");
   }
 
-  if (!config.exists || !config.enabled) {
-    throw new Error("Selected launch configuration is unavailable.");
+  // Re-read the terms book on-chain: fresh epoch/openTick, and the selected
+  // shape/tier/window must still be offered for this quote.
+  const [epochRaw, menuRaw] = await Promise.all([
+    publicClient.readContract({
+      address: bookAddress as Address,
+      abi: termsAbi,
+      functionName: "EPOCH"
+    }),
+    publicClient.readContract({
+      address: bookAddress as Address,
+      abi: termsAbi,
+      functionName: "menuOf",
+      args: [choice.quote]
+    })
+  ]);
+
+  const [line, menu, , offeredTiers, tierIds, , windowIds, plain] =
+    menuRaw as unknown as MenuOfResult;
+
+  if (!menu.exists) {
+    throw new Error("Quote is not listed in the Montra terms book.");
   }
 
-  if (config.baseSupply !== expectedConfig.baseSupply) {
-    throw new Error("Factory base supply differs from the selected configuration.");
+  if (choice.shape !== menu.shapeId) {
+    throw new Error("Selected shape is no longer offered for this quote. Muat ulang konfigurasi.");
   }
 
-  if (config.totalFeePips !== expectedConfig.totalFeePips) {
-    throw new Error("Factory fee differs from the selected configuration.");
+  const tierIndex = tierIds.indexOf(choice.tier);
+  if (tierIndex < 0 || BigInt(offeredTiers[tierIndex].totalFeePips) !== expectedConfig.totalFeePips) {
+    throw new Error("Selected fee tier is no longer offered for this quote. Muat ulang konfigurasi.");
   }
 
-  if (config.quote.toLowerCase() !== expectedConfig.quoteAddress.toLowerCase()) {
-    throw new Error("Factory quote asset differs from the selected configuration.");
+  if (choice.window === 0 ? !plain : !windowIds.includes(choice.window)) {
+    throw new Error("Selected anti-snipe window is no longer offered for this quote. Muat ulang konfigurasi.");
   }
 
-  const isNativeQuote = config.quote.toLowerCase() === ZERO_ADDRESS.toLowerCase();
+  const freshChoice: LaunchChoice = {
+    quote: choice.quote,
+    epoch: Number(epochRaw),
+    shape: choice.shape,
+    tier: choice.tier,
+    window: choice.window,
+    openTick: line.openTick,
+    slackTicks: 200,
+    ext: zeroHash
+  };
+
+  const isNativeQuote = choice.quote.toLowerCase() === ZERO_ADDRESS.toLowerCase();
 
   if (!isNativeQuote && params.firstBuyAmount > 0n) {
     const [balance, allowance] = await Promise.all([
       publicClient.readContract({
-        address: config.quote,
+        address: choice.quote,
         abi: erc20Abi,
         functionName: "balanceOf",
         args: [account]
       }),
       publicClient.readContract({
-        address: config.quote,
+        address: choice.quote,
         abi: erc20Abi,
         functionName: "allowance",
         args: [account, factoryAddress]
@@ -222,22 +248,32 @@ export async function runLaunchPreflight(
   const value = launchFee + (isNativeQuote ? params.firstBuyAmount : 0n);
 
   const predictedToken = await publicClient.readContract({
-    address: factoryAddress,
-    abi: factoryAbi,
-    functionName: "predictTokenAddress",
-    args: [account, params.salt, params.configId]
+    address: bookAddress as Address,
+    abi: termsAbi,
+    functionName: "predictToken",
+    args: [account, params.salt, freshChoice.shape]
   });
 
   const simulation = await publicClient.simulateContract({
     account,
     address: factoryAddress,
     abi: factoryAbi,
-    functionName: "launch",
-    args: [params],
+    functionName: "launchWith",
+    args: [params, freshChoice],
     value
   });
 
-  const [estimatedGas, gasPrice] = await Promise.all([publicClient.estimateContractGas({ account, address: factoryAddress, abi: factoryAbi, functionName: "launch", args: [params], value }), publicClient.getGasPrice()]);
+  const [estimatedGas, gasPrice] = await Promise.all([
+    publicClient.estimateContractGas({
+      account,
+      address: factoryAddress,
+      abi: factoryAbi,
+      functionName: "launchWith",
+      args: [params, freshChoice],
+      value
+    }),
+    publicClient.getGasPrice()
+  ]);
   const estimatedGasCost = estimatedGas * gasPrice;
 
   return {
@@ -248,6 +284,7 @@ export async function runLaunchPreflight(
     launchFee,
     firstBuyAmount: params.firstBuyAmount,
     configId: params.configId,
+    choice: freshChoice,
     estimatedGas,
     gasPrice,
     estimatedGasCost,
