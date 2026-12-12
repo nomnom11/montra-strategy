@@ -128,7 +128,20 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
           const batchResults = await Promise.all(batch.map(readConfig));
           results.push(...batchResults);
         }
-        const active = results.filter((cfg) => cfg.exists && SUPPORTED_QUOTES.has(cfg.quote.toLowerCase()));
+        const seen = new Set<string>();
+        const active = results
+          .filter((cfg) => cfg.exists && SUPPORTED_QUOTES.has(cfg.quote.toLowerCase()))
+          .filter((cfg) => {
+            const key = cfg.quote.toLowerCase() + "|" + cfg.totalFeePips + "|" + cfg.baseSupply.toString();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .sort((a, b) => {
+            const qa = getQuoteSymbol(a.quote), qb = getQuoteSymbol(b.quote);
+            const rank = (q: string) => (q === "HYPE" ? 0 : 1);
+            return rank(qa) - rank(qb) || qa.localeCompare(qb) || a.totalFeePips - b.totalFeePips;
+          });
         if (!cancelled) {
           setConfigs(active);
           setSelectedId(active.length ? String(active[0].id) : "");
@@ -188,10 +201,14 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
       ) : (
         <>
           <select id="montra-config" value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
-            {configs.map((cfg) => (
-              <option key={cfg.id} value={cfg.id}>
-                Tier {cfg.id + 1} · {getQuoteSymbol(cfg.quote)} · {Number(cfg.totalFeePips) / 10000}% fee · {Number(formatUnits(cfg.baseSupply, 18)).toLocaleString("en-US")} supply
-              </option>
+            {[...new Set(configs.map((cfg) => getQuoteSymbol(cfg.quote)))].map((symbol) => (
+              <optgroup key={symbol} label={symbol}>
+                {configs.filter((cfg) => getQuoteSymbol(cfg.quote) === symbol).map((cfg) => (
+                  <option key={cfg.id} value={cfg.id}>
+                    {symbol} · {Number(cfg.totalFeePips) / 10000}% fee · {Number(formatUnits(cfg.baseSupply, 18)).toLocaleString("en-US")} supply
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           {selected && (
