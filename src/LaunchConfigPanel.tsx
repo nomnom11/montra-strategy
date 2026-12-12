@@ -77,7 +77,7 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
           (menu.tiers ?? []).map((t: { id: number; totalFeePips: number }) => [t.id, t.totalFeePips])
         );
         const windowSeconds = new Map<number, number>(
-          (menu.windows ?? []).map((w: { id: number; seconds: number }) => [w.id, w.seconds])
+          (menu.windows ?? []).map((w: { id: number; length: number }) => [w.id, w.length])
         );
 
         const perQuote = await Promise.all(
