@@ -14,7 +14,8 @@ import {
 } from "viem";
 
 import factoryAbiJson from "./abis/LaunchFactory.json";
-import { runLaunchPreflight, type LaunchParams } from "./LaunchPreflight";
+import termsAbiJson from "./abis/LaunchTerms.json";
+import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 
 type WalletProvider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
@@ -28,7 +29,11 @@ type ExpectedConfig = {
 
 const REGISTRY = "0xF1E2FA75422F889e565F3142bdbf60B28dce2aa7" as const;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
-const factoryAbi = factoryAbiJson as Abi;
+// The terms book's errors join the factory's so a refusal reads by name.
+const factoryAbi = [
+  ...(factoryAbiJson as Abi),
+  ...(termsAbiJson as Abi).filter((entry) => entry.type === "error")
+] as Abi;
 
 const elysium = defineChain({
   id: 99901,
@@ -191,7 +196,8 @@ export async function executeLaunch(
   account: Address,
   params: LaunchParams,
   expectedFactoryAddress: Address,
-  expectedConfig: ExpectedConfig
+  expectedConfig: ExpectedConfig,
+  choice: LaunchChoice
 ) {
   const walletClient = createWalletClient({
     chain: elysium,
@@ -235,7 +241,8 @@ export async function executeLaunch(
   const freshPreflight = await runLaunchPreflight(
     account,
     params,
-    expectedConfig
+    expectedConfig,
+    choice
   );
 
   if (
@@ -249,8 +256,8 @@ export async function executeLaunch(
     account,
     address: currentFactory,
     abi: factoryAbi,
-    functionName: "launch",
-    args: [params],
+    functionName: "launchWith",
+    args: [params, freshPreflight.choice],
     value: freshPreflight.value
   });
 
@@ -280,10 +287,7 @@ export async function executeLaunch(
         configId: bigint;
       };
 
-      if (
-        args.creator.toLowerCase() !== account.toLowerCase() ||
-        args.configId !== params.configId
-      ) {
+      if (args.creator.toLowerCase() !== account.toLowerCase()) {
         continue;
       }
 
