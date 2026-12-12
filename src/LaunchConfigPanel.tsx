@@ -1,90 +1,64 @@
 import { useEffect, useState } from "react";
-import { createPublicClient, formatUnits, http } from "viem";
+import { formatUnits } from "viem";
+import type { LaunchChoice } from "./LaunchPreflight";
 
-const FACTORY = "0x38D3ef3A06D18fA3286Fb5dEAfe611be725fcD15" as const;
+// Montra switched launches to launchWith(params, choice) on 12 Dec 2026:
+// config rows are disabled, the quote is named in the choice and must be a
+// listed quote with live offers in the terms book. Offers come from the
+// Montra API; the book re-checks them on-chain at preflight/launch time.
+const API = "https://api.montramarkets.xyz";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
-const KNTQ_ADDRESS = "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0";
-const WNVDAx_ADDRESS = "0x11265018bF2d5a99fb71EFaE73aD670203C1dF44";
-const NVDA3L_ADDRESS = "0xC4be5f25DFaA81ed188dB01fEE37e2ED4163C8D5";
-const EQSPCX_ADDRESS = "0x8264c91CedFE6CC078116083d5a3e198c16B1898";
-const EQTSLA_ADDRESS = "0x7559191F12413d122493Fe43dE6d0B4544C6579F";
-const BLOB_ADDRESS = "0x547a2a9c5af6e4372ead794e80eaf3f42dbbaaac";
-const SUPPORTED_QUOTES = new Set([ZERO_ADDRESS.toLowerCase(),KNTQ_ADDRESS.toLowerCase(),WNVDAx_ADDRESS.toLowerCase(),NVDA3L_ADDRESS.toLowerCase(),EQSPCX_ADDRESS.toLowerCase(),EQTSLA_ADDRESS.toLowerCase(),BLOB_ADDRESS.toLowerCase()]);
-const getQuoteSymbol = (address: string) => { const a=address.toLowerCase(); if(a===ZERO_ADDRESS.toLowerCase()) return "HYPE"; if(a===KNTQ_ADDRESS.toLowerCase()) return "KNTQ"; if(a===WNVDAx_ADDRESS.toLowerCase()) return "wNVDAx"; if(a===NVDA3L_ADDRESS.toLowerCase()) return "xyz:NVDA3L"; if(a===EQSPCX_ADDRESS.toLowerCase()) return "EQSPCX"; if(a===EQTSLA_ADDRESS.toLowerCase()) return "EQTSLA"; if(a===BLOB_ADDRESS.toLowerCase()) return "BLOB"; return address; };
+const ZERO_HASH = ("0x" + "0".repeat(64)) as `0x${string}`;
 
-const factoryAbi = [
-  {
-    type: "function",
-    name: "configCount",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ name: "", type: "uint256" }]
-  },
-  {
-    type: "function",
-    name: "getConfig",
-    stateMutability: "view",
-    inputs: [{ name: "id", type: "uint256" }],
-    outputs: [{
-      name: "cfg",
-      type: "tuple",
-      components: [
-        { name: "moduleSetId", type: "uint256" },
-        { name: "quote", type: "address" },
-        { name: "baseSupply", type: "uint256" },
-        { name: "tickSpacing", type: "int24" },
-        { name: "startTick", type: "int24" },
-        { name: "graduationTicks", type: "uint24" },
-        { name: "lpLineTicks", type: "uint24" },
-        { name: "totalFeePips", type: "uint24" },
-        { name: "totalFeeMinPips", type: "uint24" },
-        { name: "protocolFeePips", type: "uint24" },
-        { name: "lpFeePips", type: "uint24" },
-        { name: "earlyBuyFeeStartPips", type: "uint24" },
-        { name: "earlyBuyFeeWindow", type: "uint32" },
-        { name: "liquidityPolicy", type: "address" },
-        { name: "liquiditySealed", type: "bool" },
-        { name: "streamDuration", type: "uint32" },
-        { name: "pushBountyBps", type: "uint16" },
-        { name: "pushFloor", type: "uint128" },
-        { name: "enabled", type: "bool" },
-        { name: "exists", type: "bool" }
-      ]
-    }]
-  }
-] as const;
+const SUPPORTED_QUOTES: { address: string; symbol: string }[] = [
+  { address: ZERO_ADDRESS, symbol: "HYPE" },
+  { address: "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0", symbol: "KNTQ" },
+  { address: "0x11265018bF2d5a99fb71EFaE73aD670203C1dF44", symbol: "wNVDAx" },
+  { address: "0xC4be5f25DFaA81ed188dB01fEE37e2ED4163C8D5", symbol: "xyz:NVDA3L" },
+  { address: "0x8264c91CedFE6CC078116083d5a3e198c16B1898", symbol: "EQSPCX" },
+  { address: "0x7559191F12413d122493Fe43dE6d0B4544C6579F", symbol: "EQTSLA" },
+  { address: "0x547a2a9c5af6e4372ead794e80eaf3f42dbbaaac", symbol: "BLOB" }
+];
 
-type LaunchConfig = {
-  baseSupply: bigint;
-  quote: string;
-  totalFeePips: bigint;
-  enabled: boolean;
-  exists: boolean;
+type Offer = {
+  tier: number;
+  window: number;
+  shape: number;
+  baseSupply: string;
+  openTick: number;
 };
 
-type ConfigOption = LaunchConfig & { id: number };
+type ConfigOption = {
+  key: string;
+  symbol: string;
+  quoteAddress: string;
+  baseSupply: bigint;
+  totalFeePips: bigint;
+  windowSeconds: number;
+  choice: LaunchChoice;
+};
 
 export type LaunchConfigSummary = {
-  id: number;
   supply: string;
   fee: string;
   quote: string;
   baseSupply: bigint;
   totalFeePips: bigint;
   quoteAddress: string;
+  windowLabel: string;
+  choice: LaunchChoice;
 };
 
 type Props = {
   onSelectionChange: (config: LaunchConfigSummary | null) => void;
 };
 
-const client = createPublicClient({
-  transport: http("https://rpc.montramarkets.xyz")
-});
+const windowLabel = (seconds: number) =>
+  seconds === 0 ? "None" : seconds < 60 ? `${seconds}s` : `${seconds / 60}m`;
 
 export default function LaunchConfigPanel({ onSelectionChange }: Props) {
   const [configs, setConfigs] = useState<ConfigOption[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedKey, setSelectedKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -96,55 +70,64 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
         setLoading(true);
         setError("");
 
-        const count = await client.readContract({
-          address: FACTORY,
-          abi: factoryAbi,
-          functionName: "configCount"
-        });
+        const configRes = await fetch(`${API}/api/config`);
+        if (!configRes.ok) throw new Error("Montra API config request failed.");
+        const { menu } = await configRes.json();
+        const tierFee = new Map<number, number>(
+          (menu.tiers ?? []).map((t: { id: number; totalFeePips: number }) => [t.id, t.totalFeePips])
+        );
+        const windowSeconds = new Map<number, number>(
+          (menu.windows ?? []).map((w: { id: number; seconds: number }) => [w.id, w.seconds])
+        );
 
-        const ids = Array.from({ length: Number(count) }, (_, id) => id);
-        const results: ConfigOption[] = [];
-
-        const readConfig = async (id: number) => {
-          for (let attempt = 0; attempt < 4; attempt++) {
+        const perQuote = await Promise.all(
+          SUPPORTED_QUOTES.map(async ({ address, symbol }) => {
             try {
-              const cfg = await client.readContract({
-                address: FACTORY,
-                abi: factoryAbi,
-                functionName: "getConfig",
-                args: [BigInt(id)]
-              }) as unknown as LaunchConfig;
-              return { id, ...cfg };
-            } catch (error) {
-              if (attempt === 3) throw error;
-              await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+              const res = await fetch(`${API}/api/quotes/${address}`);
+              if (!res.ok) return [];
+              const pair = await res.json();
+              if (!pair.listed || !Array.isArray(pair.offers)) return [];
+              return (pair.offers as Offer[])
+                .filter((offer) => tierFee.has(offer.tier) && windowSeconds.has(offer.window))
+                .map((offer): ConfigOption => ({
+                  key: `${address.toLowerCase()}|${offer.tier}|${offer.window}`,
+                  symbol,
+                  quoteAddress: address,
+                  baseSupply: BigInt(offer.baseSupply),
+                  totalFeePips: BigInt(tierFee.get(offer.tier) as number),
+                  windowSeconds: windowSeconds.get(offer.window) as number,
+                  choice: {
+                    quote: address as LaunchChoice["quote"],
+                    epoch: menu.epoch,
+                    shape: offer.shape,
+                    tier: offer.tier,
+                    window: offer.window,
+                    openTick: offer.openTick,
+                    slackTicks: 200,
+                    ext: ZERO_HASH
+                  }
+                }));
+            } catch {
+              return [];
             }
-          }
-          throw new Error("Gagal membaca konfigurasi " + id);
-        };
-
-        for (let i = 0; i < ids.length; i += 8) {
-          const batch = ids.slice(i, i + 8);
-          const batchResults = await Promise.all(batch.map(readConfig));
-          results.push(...batchResults);
-        }
-        const seen = new Set<string>();
-        const active = results
-          .filter((cfg) => cfg.exists && SUPPORTED_QUOTES.has(cfg.quote.toLowerCase()))
-          .filter((cfg) => {
-            const key = cfg.quote.toLowerCase() + "|" + cfg.totalFeePips + "|" + cfg.baseSupply.toString();
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
           })
+        );
+
+        const active = perQuote
+          .flat()
           .sort((a, b) => {
-            const qa = getQuoteSymbol(a.quote), qb = getQuoteSymbol(b.quote);
-            const rank = (q: string) => (q === "HYPE" ? 0 : 1);
-            return rank(qa) - rank(qb) || qa.localeCompare(qb) || Number(a.totalFeePips - b.totalFeePips);
+            const rank = (symbol: string) => (symbol === "HYPE" ? 0 : 1);
+            return (
+              rank(a.symbol) - rank(b.symbol) ||
+              a.symbol.localeCompare(b.symbol) ||
+              Number(a.totalFeePips - b.totalFeePips) ||
+              a.windowSeconds - b.windowSeconds
+            );
           });
+
         if (!cancelled) {
           setConfigs(active);
-          setSelectedId(active.length ? String(active[0].id) : "");
+          setSelectedKey(active.length ? active[0].key : "");
           if (!active.length) setError("No active launch configurations found.");
         }
       } catch (err) {
@@ -160,7 +143,7 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
     return () => { cancelled = true; };
   }, []);
 
-  const selected = configs.find((cfg) => String(cfg.id) === selectedId);
+  const selected = configs.find((cfg) => cfg.key === selectedKey);
   useEffect(() => {
     if (!selected) {
       onSelectionChange(null);
@@ -168,13 +151,14 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
     }
 
     onSelectionChange({
-      id: selected.id,
       supply: Number(formatUnits(selected.baseSupply, 18)).toLocaleString("en-US", { maximumFractionDigits: 4 }),
       fee: `${(Number(selected.totalFeePips) / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}%`,
-      quote: getQuoteSymbol(selected.quote),
+      quote: selected.symbol,
       baseSupply: selected.baseSupply,
       totalFeePips: selected.totalFeePips,
-      quoteAddress: selected.quote
+      quoteAddress: selected.quoteAddress,
+      windowLabel: windowLabel(selected.windowSeconds),
+      choice: selected.choice
     });
   }, [selected, onSelectionChange]);
 
@@ -184,14 +168,13 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
   const fee = selected
     ? `${(Number(selected.totalFeePips) / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}%`
     : "—";
-  const quote = selected
-    ? (getQuoteSymbol(selected.quote))
-    : "—";
+  const quote = selected ? selected.symbol : "—";
+  const antiSnipe = selected ? windowLabel(selected.windowSeconds) : "—";
 
   return (
     <div className="launch-config-panel">
       <div className="config-panel-heading">
-        <label htmlFor="montra-config">Launch configuration <span className="optional">Live from Montra Factory</span></label>
+        <label htmlFor="montra-config">Launch configuration <span className="optional">Live from Montra</span></label>
         <span className="config-live"><i /> READ ONLY</span>
       </div>
       {loading ? (
@@ -200,12 +183,12 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
         <p className="config-message config-error">{error}</p>
       ) : (
         <>
-          <select id="montra-config" value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
-            {[...new Set(configs.map((cfg) => getQuoteSymbol(cfg.quote)))].map((symbol) => (
+          <select id="montra-config" value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)}>
+            {[...new Set(configs.map((cfg) => cfg.symbol))].map((symbol) => (
               <optgroup key={symbol} label={symbol}>
-                {configs.filter((cfg) => getQuoteSymbol(cfg.quote) === symbol).map((cfg) => (
-                  <option key={cfg.id} value={cfg.id}>
-                    {symbol} · {Number(cfg.totalFeePips) / 10000}% fee · {Number(formatUnits(cfg.baseSupply, 18)).toLocaleString("en-US")} supply
+                {configs.filter((cfg) => cfg.symbol === symbol).map((cfg) => (
+                  <option key={cfg.key} value={cfg.key}>
+                    {symbol} · {Number(cfg.totalFeePips) / 10000}% fee · anti-snipe {windowLabel(cfg.windowSeconds)}
                   </option>
                 ))}
               </optgroup>
@@ -216,6 +199,7 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
               <span><small>BASE SUPPLY</small><b>{supply}</b></span>
               <span><small>TOTAL FEE</small><b>{fee}</b></span>
               <span><small>QUOTE ASSET</small><b>{quote}</b></span>
+              <span><small>ANTI-SNIPE</small><b>{antiSnipe}</b></span>
             </div>
           )}
           <p className="config-message">Configuration is read-only. No transaction will be sent.</p>
