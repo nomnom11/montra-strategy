@@ -8,8 +8,9 @@ const WNVDAx_ADDRESS = "0x11265018bF2d5a99fb71EFaE73aD670203C1dF44";
 const NVDA3L_ADDRESS = "0xC4be5f25DFaA81ed188dB01fEE37e2ED4163C8D5";
 const EQSPCX_ADDRESS = "0x8264c91CedFE6CC078116083d5a3e198c16B1898";
 const EQTSLA_ADDRESS = "0x7559191F12413d122493Fe43dE6d0B4544C6579F";
-const SUPPORTED_QUOTES = new Set([ZERO_ADDRESS.toLowerCase(),KNTQ_ADDRESS.toLowerCase(),WNVDAx_ADDRESS.toLowerCase(),NVDA3L_ADDRESS.toLowerCase(),EQSPCX_ADDRESS.toLowerCase(),EQTSLA_ADDRESS.toLowerCase()]);
-const getQuoteSymbol = (address: string) => { const a=address.toLowerCase(); if(a===ZERO_ADDRESS.toLowerCase()) return "HYPE"; if(a===KNTQ_ADDRESS.toLowerCase()) return "KNTQ"; if(a===WNVDAx_ADDRESS.toLowerCase()) return "wNVDAx"; if(a===NVDA3L_ADDRESS.toLowerCase()) return "xyz:NVDA3L"; if(a===EQSPCX_ADDRESS.toLowerCase()) return "EQSPCX"; if(a===EQTSLA_ADDRESS.toLowerCase()) return "EQTSLA"; return address; };
+const BLOB_ADDRESS = "0x547a2a9c5af6e4372ead794e80eaf3f42dbbaaac";
+const SUPPORTED_QUOTES = new Set([ZERO_ADDRESS.toLowerCase(),KNTQ_ADDRESS.toLowerCase(),WNVDAx_ADDRESS.toLowerCase(),NVDA3L_ADDRESS.toLowerCase(),EQSPCX_ADDRESS.toLowerCase(),EQTSLA_ADDRESS.toLowerCase(),BLOB_ADDRESS.toLowerCase()]);
+const getQuoteSymbol = (address: string) => { const a=address.toLowerCase(); if(a===ZERO_ADDRESS.toLowerCase()) return "HYPE"; if(a===KNTQ_ADDRESS.toLowerCase()) return "KNTQ"; if(a===WNVDAx_ADDRESS.toLowerCase()) return "wNVDAx"; if(a===NVDA3L_ADDRESS.toLowerCase()) return "xyz:NVDA3L"; if(a===EQSPCX_ADDRESS.toLowerCase()) return "EQSPCX"; if(a===EQTSLA_ADDRESS.toLowerCase()) return "EQTSLA"; if(a===BLOB_ADDRESS.toLowerCase()) return "BLOB"; return address; };
 
 const factoryAbi = [
   {
