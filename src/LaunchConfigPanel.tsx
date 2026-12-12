@@ -140,7 +140,7 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
           .sort((a, b) => {
             const qa = getQuoteSymbol(a.quote), qb = getQuoteSymbol(b.quote);
             const rank = (q: string) => (q === "HYPE" ? 0 : 1);
-            return rank(qa) - rank(qb) || qa.localeCompare(qb) || a.totalFeePips - b.totalFeePips;
+            return rank(qa) - rank(qb) || qa.localeCompare(qb) || Number(a.totalFeePips - b.totalFeePips);
           });
         if (!cancelled) {
           setConfigs(active);
