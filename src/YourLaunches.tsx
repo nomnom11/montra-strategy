@@ -58,7 +58,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
         for (let attempt = 0; attempt < 3 && !data; attempt++) {
           try {
             const res = await fetch(
-              `https://api.montramarkets.xyz/api/tokens?creator=${walletAddress}&limit=50`
+              `https://api.montramarkets.xyz/api/tokens?creator=${walletAddress.toLowerCase()}&limit=50`
             );
             if (!res.ok) throw new Error(`Montra API error ${res.status}.`);
             data = await res.json();
