@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel";
 import { uploadTokenMetadata } from "./metadata";
 import { createWalletClient, custom, defineChain, formatEther, type Address, type Hex } from "viem";
-import { runLaunchPreflight, type LaunchParams } from "./LaunchPreflight";
+import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExecution";
 
 type Eip1193Provider = {
@@ -70,7 +70,7 @@ function App() {
   const [predictedToken, setPredictedToken] = useState("");
   const [estimatedGas, setEstimatedGas] = useState("");
   const [estimatedGasCost, setEstimatedGasCost] = useState("");
-  const [preparedLaunch, setPreparedLaunch] = useState<{ params: LaunchParams; factoryAddress: Address; expectedConfig: { baseSupply: bigint; totalFeePips: bigint; quoteAddress: Address } } | null>(null);
+  const [preparedLaunch, setPreparedLaunch] = useState<{ params: LaunchParams; factoryAddress: Address; expectedConfig: { baseSupply: bigint; totalFeePips: bigint; quoteAddress: Address }; choice: LaunchChoice } | null>(null);
   const [isLaunching, setIsLaunching] = useState(false);
   const [launchStatus, setLaunchStatus] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
@@ -222,9 +222,6 @@ function App() {
       const firstBuyValue = firstBuyInput.trim() || "0";
       if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) throw new Error("First Buy harus berupa angka non-negatif dengan maksimal 18 angka desimal.");
       const firstBuyAmount = await parseQuoteAmount(firstBuyValue, launchConfig.quoteAddress as Address);
-      if (!Number.isSafeInteger(launchConfig.id) || launchConfig.id < 0) {
-        throw new Error("ID konfigurasi Factory tidak valid. Muat ulang halaman dan pilih konfigurasi yang tersedia.");
-      }
 
       const params: LaunchParams = {
         name: form.name.trim(),
@@ -241,7 +238,7 @@ function App() {
             extra: ""
           }
         },
-        configId: BigInt(launchConfig.id),
+        configId: 0n,
         supply: 0n,
         salt,
         feeRecipients: [],
@@ -265,12 +262,14 @@ function App() {
       const result = await runLaunchPreflight(
         walletAddress as Address,
         params,
-        expectedConfig
+        expectedConfig,
+        launchConfig.choice
       );
       setPreparedLaunch({
         params,
         factoryAddress: result.factoryAddress,
-        expectedConfig
+        expectedConfig,
+        choice: result.choice
       });
       setTransactionHash("");
       setLaunchedToken("");
@@ -309,7 +308,8 @@ function App() {
         walletAddress as Address,
         preparedLaunch.params,
         preparedLaunch.factoryAddress,
-        preparedLaunch.expectedConfig
+        preparedLaunch.expectedConfig,
+        preparedLaunch.choice
       );
       setTransactionHash(result.transactionHash);
       setLaunchedToken(result.token);
@@ -373,7 +373,7 @@ function App() {
           <button className="wallet-button" onClick={connectWallet} title={walletStatus}>
             <Wallet size={16} /> {walletAddress ? walletAddress.slice(0, 6) + "..." + walletAddress.slice(-4) : "Connect wallet"}
           </button>
-          <span style={{ fontSize: 11, color: walletStatus.startsWith("Connected") ? "#69c98a" : "#9aa79d", maxWidth: 180 }} title={walletStatus}>{walletStatus}</span>
+          <span className={walletStatus.startsWith("Connected") ? "wallet-status ok" : "wallet-status"} title={walletStatus}>{walletStatus}</span>
           <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle menu">
             {mobileMenu ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -384,11 +384,16 @@ function App() {
         <section className="hero">
           <div className="hero-copy">
             <div className="eyebrow"><span className="eyebrow-dot" /> INDEPENDENT LAUNCHPAD ON ELYSIUM</div>
-            <h1>Build your token.<br /><span>Launch with purpose.</span></h1>
+            <h1>Launch on Elysium.<br /><span>Pair with what matters.</span></h1>
             <p className="hero-description">
-              A simple way to create a token for the Montra ecosystem.
-              Clear parameters, transparent steps, and control at every stage.
+              Create a token on Montra and pair it with HYPE, KNTQ, BLOB or tokenized
+              stocks. Live terms from the Montra book, a full simulation before you
+              sign, and control at every stage.
             </p>
+            <div className="quote-chips" aria-label="Supported quote assets">
+              <span>HYPE</span><span>KNTQ</span><span className="hot">BLOB</span>
+              <span>wNVDAx</span><span>xyz:NVDA3L</span><span>EQTSLA</span><span>EQSPCX</span>
+            </div>
             <div className="hero-actions">
               <button className="primary-button" onClick={openLaunch}>
                 Start a launch <ArrowUpRight size={17} />
@@ -397,7 +402,7 @@ function App() {
                 Explore Montra docs <ExternalLink size={14} />
               </a>
             </div>
-            <div className="hero-note"><ShieldCheck size={15} /> Preview mode · No transactions are sent</div>
+            <div className="hero-note"><ShieldCheck size={15} /> Simulate first · Nothing is sent until you approve in your wallet</div>
           </div>
           <div className="hero-visual">
             <div className="visual-orbit orbit-one" />
@@ -409,12 +414,12 @@ function App() {
             <div className="float-card card-top">
               <span className="mini-label">NETWORK</span>
               <strong>Elysium</strong>
-              <span className="mini-status"><i /> Connected ecosystem</span>
+              <span className="mini-status"><i /> Chain ID 99901 · Gas HYPE</span>
             </div>
             <div className="float-card card-bottom">
               <span className="mini-label">LAUNCH FLOW</span>
-              <strong>One clear process</strong>
-              <span className="mini-status">Create · Review · Launch</span>
+              <strong>launchWith, live terms</strong>
+              <span className="mini-status">Quote · Fee tier · Anti-snipe</span>
             </div>
           </div>
         </section>
@@ -422,14 +427,14 @@ function App() {
         <section className="stats-strip" aria-label="Platform details">
           <div><span className="stat-label">NETWORK</span><strong>Elysium</strong></div>
           <div><span className="stat-label">CHAIN ID</span><strong>99901</strong></div>
-          <div><span className="stat-label">GAS TOKEN</span><strong>HYPE</strong></div>
-          <div><span className="stat-label">DEPLOYMENT</span><strong className="status-text">Disabled in Phase 1</strong></div>
+          <div><span className="stat-label">QUOTE ASSETS</span><strong>7 pairs</strong></div>
+          <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
         </section>
 
         <section className="section how-section" id="how-it-works">
           <div className="section-heading">
             <div><div className="eyebrow">A CLEARER WAY TO LAUNCH</div><h2>From idea to launch.</h2></div>
-            <p>Designed to keep the process understandable before a wallet transaction is ever requested.</p>
+            <p>Every term is read live from Montra and simulated on-chain before a wallet transaction is ever requested.</p>
           </div>
           <div className="steps-grid">
             <article className="step-card">
@@ -438,11 +443,11 @@ function App() {
             </article>
             <article className="step-card">
               <span className="step-number">02</span><div className="step-icon"><ShieldCheck size={20} /></div>
-              <h3>Review the details</h3><p>Check the metadata and launch configuration before proceeding.</p>
+              <h3>Choose your pair &amp; terms</h3><p>Pick the quote asset, fee tier and anti-snipe window from live Montra offers.</p>
             </article>
             <article className="step-card">
               <span className="step-number">03</span><div className="step-icon"><ArrowUpRight size={20} /></div>
-              <h3>Launch through Montra</h3><p>Factory integration will be enabled only after testing and approval.</p>
+              <h3>Simulate, then launch</h3><p>Run a read-only preflight simulation, then approve the launch in your wallet.</p>
             </article>
           </div>
         </section>
@@ -451,19 +456,19 @@ function App() {
           <div className="create-intro">
             <div className="eyebrow">TOKEN STUDIO</div>
             <h2>Make it yours.</h2>
-            <p>Start with the identity of your project. This phase creates a local preview only.</p>
-            <div className="safe-callout"><ShieldCheck size={18} /><span><b>Safe preview mode</b><br />No wallet requests, signatures, or blockchain transactions are enabled.</span></div>
+            <p>Start with the identity of your project, then set the pair and terms. You review and simulate everything before signing.</p>
+            <div className="safe-callout"><ShieldCheck size={18} /><span><b>Simulate before you sign</b><br />Preflight runs the exact launch on-chain read-only. No transaction is sent until you approve it in your wallet.</span></div>
           </div>
           <div className="studio-card">
             <div className="studio-header">
               <div><span className="studio-kicker">NEW PROJECT</span><h3>Create token</h3></div>
-              <span className="draft-badge">DRAFT</span>
+              <span className="draft-badge">LIVE TERMS</span>
             </div>
             {!showForm ? (
               <div className="empty-studio">
                 <div className="empty-icon"><Sparkles size={22} /></div>
                 <h3>Your next launch starts here.</h3>
-                <p>Enter your token details and see a preview before any deployment functionality is considered.</p>
+                <p>Enter your token details, choose a quote pair like BLOB or HYPE, and simulate the launch before signing.</p>
                 <button className="primary-button" onClick={() => setShowForm(true)}>Create token <ArrowRight size={16} /></button>
               </div>
             ) : (
@@ -475,7 +480,7 @@ function App() {
                   <label>Symbol<input value={form.symbol} onChange={(e) => update("symbol", Array.from(e.target.value.replace(/[^0-9\p{L}\p{M}#/=\p{Emoji_Presentation}]/ug, "")).slice(0, 10).join(""))} placeholder="e.g. MLAB" /></label>
                 </div>
                 <label>Project description<textarea value={form.description} maxLength={240} onChange={(e) => update("description", e.target.value)} placeholder="What is your project about?" rows={3} /></label>
-                <label>Logo file <span className="optional">Optional · Phase 1 local selection only</span>
+                <label>Logo file <span className="optional">PNG, JPG, WebP or GIF</span>
                   <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => {
                     const file = e.target.files?.[0] ?? null;
                     setLogoFile(file);
@@ -512,7 +517,7 @@ function App() {
           <section className="review-section" id="launch-review">
             <div className="review-heading">
               <div>
-                <div className="eyebrow">FINAL CHECK · PHASE 2</div>
+                <div className="eyebrow">FINAL CHECK</div>
                 <h2>Launch review.</h2>
                 <p>Verify your token identity and Factory configuration before proceeding.</p>
               </div>
@@ -545,9 +550,9 @@ function App() {
                   <span className="review-icon"><ShieldCheck size={17} /></span>
                   <div><small>02 · FACTORY PARAMETERS</small><h3>Launch configuration</h3></div>
                 </div>
-                <div className="review-line"><span>Configuration tier</span><b>Tier {launchConfig ? launchConfig.id + 1 : "—"}</b></div>
+                <div className="review-line"><span>Fee tier</span><b>{launchConfig?.fee ?? "—"}</b></div>
+                <div className="review-line"><span>Anti-snipe window</span><b>{launchConfig?.windowLabel ?? "—"}</b></div>
                 <div className="review-line"><span>Base supply</span><b>{launchConfig?.supply ?? "—"}</b></div>
-                <div className="review-line"><span>Total fee</span><b>{launchConfig?.fee ?? "—"}</b></div>
                 <div className="review-line"><span>Quote asset</span><b>{launchConfig?.quote ?? "—"}</b></div>
                 <div className="review-line"><span>First Buy</span><b>{firstBuyInput.trim() || "0"} {launchConfig?.quote ?? "HYPE"}</b></div>
                 <div className="review-divider" />
@@ -565,7 +570,7 @@ function App() {
             <div className="review-safety">
               <div>
                 <strong>Preflight requirements</strong>
-                <p>Wallet: {walletAddress ? "SIAP" : "BELUM TERHUBUNG"} · Tier: {launchConfig ? "SIAP" : "BELUM DIPILIH"}</p>
+                <p>Wallet: {walletAddress ? "SIAP" : "BELUM TERHUBUNG"} · Konfigurasi: {launchConfig ? "SIAP" : "BELUM DIPILIH"}</p>
                 <p>Image URI: {imageUri ? "SIAP" : "BELUM DIUPLOAD"} · Metadata URI: {metadataUri ? "SIAP" : "BELUM DIUPLOAD"}</p>
               </div>
             </div>
@@ -613,20 +618,16 @@ function App() {
         <section className="preview-section" id="token-preview">
           <div className="section-heading compact-heading">
             <div><div className="eyebrow">LOCAL PREVIEW</div><h2>Project overview.</h2></div>
-            <span className="preview-label">NOT DEPLOYED</span>
+            <span className="preview-label">LIVE PREVIEW</span>
           </div>
           <div className="preview-card">
             <div className="token-avatar">{logoPreview ? <img src={logoPreview} alt="Token logo preview" /> : form.symbol ? Array.from(form.symbol)[0] : "?"}</div>
             <div className="preview-main">
               <div className="preview-title">{form.name || "Your token name"} <span>{form.symbol ? `$${form.symbol}` : "$SYMBOL"}</span></div>
               <p>{form.description || "Your project description will appear here once you add it in Token Studio."}</p>
-              <div className="preview-meta"><span>Network · Elysium</span><span>Supply · To be read from Montra config</span></div>
+              <div className="preview-meta"><span>Network · Elysium</span><span>Pair · {launchConfig?.quote ?? "—"}</span><span>Supply · {launchConfig?.supply ?? "—"}</span><span>Fee · {launchConfig?.fee ?? "—"}</span></div>
             </div>
             <div className="preview-state"><span className="preview-dot" /> Draft</div>
-          </div>
-          <div className="disabled-deploy">
-            <div><b>Deployment is not available yet</b><span>Factory configuration, ABI validation and transaction simulation are Phase 2 work.</span></div>
-            <button disabled className="disabled-button">Deploy token <ArrowUpRight size={16} /></button>
           </div>
         </section>
 
@@ -639,7 +640,7 @@ function App() {
 
       <footer className="footer">
         <a className="brand" href="#"><img src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" style={{ width: 36, height: 36, objectFit: "contain" }} /><span>MONTRA <b>STRATEGY</b></span></a>
-        <span>Independent builder project · Phase 1 preview</span>
+        <span>Independent builder project · Built on Elysium</span>
         <a href="https://montramarkets.xyz/docs" target="_blank" rel="noreferrer">Montra documentation <ExternalLink size={13} /></a>
       </footer>
     </div>
