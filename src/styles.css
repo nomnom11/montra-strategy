@@ -734,3 +734,16 @@ img { max-width: 100%; }
   .swap-token-button { padding: 8px 11px; }
   .swap-token-button .quote-change { display: none; }
 }
+
+/* Claim fees */
+.claim-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; padding: 16px 20px; border: 1px solid var(--border, rgba(255,255,255,0.08)); border-radius: 16px; background: var(--surface, rgba(255,255,255,0.03)); }
+.claim-total { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; }
+.claim-total b { font-size: 18px; }
+.claim-summary-actions { margin-left: auto; display: inline-flex; gap: 10px; align-items: center; }
+.ghost-button { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border, rgba(255,255,255,0.14)); background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.ghost-button:hover:not(:disabled) { border-color: rgba(23,217,174,0.55); }
+.ghost-button:disabled { opacity: 0.5; cursor: default; }
+.claim-status { margin: 0 0 18px; opacity: 0.9; }
+.claim-status a { display: inline-flex; align-items: center; gap: 3px; }
+.claim-button { padding: 10px 16px; border-radius: 12px; }
+.claim-button:disabled { opacity: 0.45; cursor: default; transform: none; }
