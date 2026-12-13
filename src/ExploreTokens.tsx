@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Check, Copy, Flame, RefreshCw, Sparkles, Trophy } from "lucide-react";
+import { quoteLogo } from "./quoteLogos";
 
 type ApiToken = {
   address: string;
   name: string;
   symbol: string;
   imageUrl?: string;
-  quote?: { symbol?: string };
+  quote?: { symbol?: string; address?: string };
   marketCapUsd?: number;
   holders?: number;
   change24hPct?: number | null;
@@ -132,7 +133,7 @@ export default function ExploreTokens() {
                 </div>
                 <div className="launch-card-title">
                   <strong>{t.name || "Unnamed token"}</strong>
-                  <span>${t.symbol} · pair {t.quote?.symbol ?? "HYPE"}</span>
+                  <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}</span>
                 </div>
                 {typeof t.change24hPct === "number" && (
                   <span className={t.change24hPct >= 0 ? "change-badge up" : "change-badge down"}>
