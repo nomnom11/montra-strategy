@@ -3,6 +3,7 @@ import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel
 import YourLaunches, { type LocalLaunch } from "./YourLaunches";
 import ExploreTokens from "./ExploreTokens";
 import SwapPanel from "./SwapPanel";
+import ClaimFeesPanel from "./ClaimFeesPanel";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
 import { createWalletClient, custom, defineChain, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
@@ -532,6 +533,7 @@ function App() {
           <a href="#explore" onClick={() => setMobileMenu(false)}>Explore</a>
           <a href="#your-launches" onClick={() => setMobileMenu(false)}>Your launches</a>
           <a href="#swap" onClick={() => setMobileMenu(false)}>Swap</a>
+          <a href="#claim-fees" onClick={() => setMobileMenu(false)}>Claim fees</a>
           <a href="#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a>
           <a href="#about" onClick={() => setMobileMenu(false)}>About</a>
         </nav>
@@ -741,6 +743,8 @@ function App() {
 
         <SwapPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} />
 
+        <ClaimFeesPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} />
+
         <section className="about-section" id="about">
           <div className="about-mark"><img className="about-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /></div>
           <div><div className="eyebrow">BUILT FOR ELYSIUM</div><h2>Independent interface.<br />Montra-native launch flow.</h2><p>Montra Strategy is an independent builder project. It is not an official Montra product or endorsement.</p></div>
@@ -758,6 +762,7 @@ function App() {
           <a href="#explore">Explore</a>
           <a href="#your-launches">Your launches</a>
           <a href="#swap">Swap</a>
+          <a href="#claim-fees">Claim fees</a>
           <a href="#how-it-works">How it works</a>
         </nav>
         <div className="footer-links">
