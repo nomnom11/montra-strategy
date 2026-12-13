@@ -242,6 +242,8 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
                 <b>{((Number(selected.totalFeePips) - selected.protocolFeePips) / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to holders, {(selected.protocolFeePips / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to Montra</b>
                 <span>Once grown</span>
                 <b>{((selected.totalFeeMinPips - selected.protocolFeePips - selected.lpFeePips) / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to holders, {(selected.lpFeePips / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}% to liquidity</b>
+                <span>Platform</span>
+                <b>10% of creator fees goes to montra-strategy, 90% stays with you</b>
                 <span>Liquidity</span>
                 <b>Anyone may add more; the launch liquidity is locked for good</b>
               </div>
