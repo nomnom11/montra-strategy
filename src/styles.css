@@ -1182,3 +1182,27 @@ img { max-width: 100%; }
 .creator-fees-note { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 14px 0 0; }
 .creator-fees-note a { color: var(--mint-2); font-weight: 700; }
 .markets-live-logo { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; flex: none; }
+
+/* ---------- Token detail activity: fixed-height scroll tables ---------- */
+.detail-activity-card { position: relative; }
+.detail-table-wrap {
+  max-height: 460px; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(23,217,174,0.35) transparent;
+}
+.detail-table-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
+.detail-table-wrap::-webkit-scrollbar-thumb { background: rgba(23,217,174,0.3); border-radius: 999px; }
+.detail-table-wrap::-webkit-scrollbar-thumb:hover { background: rgba(23,217,174,0.5); }
+.detail-table-wrap::-webkit-scrollbar-track { background: transparent; }
+.detail-table thead th {
+  position: sticky; top: 0; z-index: 2;
+  background: #0a1511; box-shadow: 0 1px 0 var(--border);
+}
+.detail-table-wrap .detail-load-more { width: calc(100% - 20px); margin: 12px 10px 14px; }
+.detail-new-trades {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3;
+  padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(23,217,174,0.5);
+  background: rgba(4,32,24,0.94); color: var(--mint-2);
+  font-size: 12.5px; font-weight: 800; box-shadow: var(--shadow-card);
+}
+.detail-new-trades:hover { background: rgba(8,52,39,0.97); }
+@media (max-width: 560px) { .detail-table-wrap { max-height: 420px; } }
