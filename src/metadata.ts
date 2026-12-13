@@ -1,15 +1,9 @@
-type MetadataInput = {
-  file: File;
+type MetadataFields = {
   name: string;
   symbol: string;
   description: string;
   website: string;
   twitter: string;
-};
-
-type UploadResult = {
-  imageUri: string;
-  metadataUri: string;
 };
 
 const API = "";
@@ -24,17 +18,13 @@ async function readResponse(response: Response) {
   return body;
 }
 
-export async function uploadTokenMetadata(
-  input: MetadataInput
-): Promise<UploadResult> {
-  const { file, name, symbol, description, website, twitter } = input;
-
+export async function uploadLogoImage(file: File): Promise<string> {
   if (file.size > 2 * 1024 * 1024) {
     throw new Error("Logo must be 2 MB or smaller.");
   }
 
   if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) {
-    throw new Error("Unsupported logo format.");
+    throw new Error("Unsupported logo format. Use PNG, JPG, WebP or GIF.");
   }
 
   const image = await fetch(`${API}/api/metadata/image`, {
@@ -44,8 +34,17 @@ export async function uploadTokenMetadata(
   }).then(readResponse);
 
   if (typeof image.uri !== "string" || !image.uri) {
-    throw new Error("Image upload returned no URI.");
+    throw new Error("Logo upload returned no URI.");
   }
+
+  return image.uri;
+}
+
+export async function uploadMetadataJson(
+  fields: MetadataFields,
+  imageUri: string
+): Promise<string> {
+  const { name, symbol, description, website, twitter } = fields;
 
   const metadata = await fetch(`${API}/api/metadata`, {
     method: "POST",
@@ -54,7 +53,7 @@ export async function uploadTokenMetadata(
       name,
       symbol,
       description,
-      image: image.uri,
+      image: imageUri,
       ...(website ? { website } : {}),
       ...(twitter ? { twitter } : {})
     })
@@ -64,8 +63,5 @@ export async function uploadTokenMetadata(
     throw new Error("Metadata upload returned no URI.");
   }
 
-  return {
-    imageUri: image.uri,
-    metadataUri: metadata.uri
-  };
+  return metadata.uri;
 }
