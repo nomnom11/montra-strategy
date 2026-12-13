@@ -9,10 +9,21 @@ import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExec
 
 type Eip1193Provider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  on?: (event: string, handler: (...args: never[]) => void) => void;
+  removeListener?: (event: string, handler: (...args: never[]) => void) => void;
   providers?: Eip1193Provider[];
   isOkxWallet?: boolean;
   isOKXWallet?: boolean;
 };
+
+const WALLET_STORAGE_KEY = "montra-strategy.wallet.v1";
+
+function persistWallet(address: string) {
+  try {
+    if (address) window.localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify({ address }));
+    else window.localStorage.removeItem(WALLET_STORAGE_KEY);
+  } catch { /* storage unavailable */ }
+}
 
 declare global {
   interface Window {
@@ -377,6 +388,8 @@ function App() {
         name: prepared.params.name,
         symbol: prepared.params.symbol,
         quote: launchConfig?.quote ?? "HYPE",
+        creator: walletAddress,
+        image: imageUri,
         at: Date.now()
       };
       setLocalLaunches((prev) => {
@@ -432,11 +445,72 @@ function App() {
       const accounts = await walletClient.requestAddresses();
       const chainId = await walletClient.getChainId();
       setWalletAddress(accounts[0] ?? "");
+      persistWallet(accounts[0] ?? "");
       setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
     } catch (error) {
       setWalletStatus(error instanceof Error ? error.message : "Wallet connection cancelled");
     }
   };
+
+  const disconnectWallet = () => {
+    persistWallet("");
+    setWalletAddress("");
+    setWalletStatus("Not connected");
+  };
+
+  // Silent auto-reconnect after refresh: eth_accounts never opens a popup,
+  // it only returns accounts the site is already authorized for. Explicit
+  // Disconnect clears persistence, so a refresh after that stays disconnected.
+  useEffect(() => {
+    let cancelled = false;
+    let provider: Eip1193Provider | undefined;
+    const onAccountsChanged = (accounts: string[]) => {
+      const next = accounts?.[0] ?? "";
+      setWalletAddress(next);
+      persistWallet(next);
+      setWalletStatus(next ? "Connected · Elysium" : "Not connected");
+    };
+    const onChainChanged = (chainIdHex: string) => {
+      const chainId = parseInt(chainIdHex, 16);
+      setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
+    };
+    (async () => {
+      let saved = "";
+      try {
+        const raw = window.localStorage.getItem(WALLET_STORAGE_KEY);
+        saved = raw ? (JSON.parse(raw).address ?? "") : "";
+      } catch { /* storage unavailable */ }
+      if (!saved) return;
+      for (let attempt = 0; attempt < 4 && !cancelled; attempt++) {
+        provider = getWalletProvider();
+        if (provider) break;
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      if (!provider || cancelled) return;
+      provider.on?.("accountsChanged", onAccountsChanged as never);
+      provider.on?.("chainChanged", onChainChanged as never);
+      try {
+        const accounts = (await provider.request({ method: "eth_accounts" })) as string[];
+        if (cancelled || !accounts?.length) {
+          if (!cancelled && !accounts?.length) persistWallet("");
+          return;
+        }
+        const chainIdHex = (await provider.request({ method: "eth_chainId" })) as string;
+        const chainId = parseInt(chainIdHex, 16);
+        if (cancelled) return;
+        setWalletAddress(accounts[0]);
+        persistWallet(accounts[0]);
+        setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
+      } catch {
+        if (!cancelled) persistWallet("");
+      }
+    })();
+    return () => {
+      cancelled = true;
+      provider?.removeListener?.("accountsChanged", onAccountsChanged as never);
+      provider?.removeListener?.("chainChanged", onChainChanged as never);
+    };
+  }, []);
 
   const openLaunch = () => {
     setShowForm(true);
@@ -464,6 +538,11 @@ function App() {
           <button className="wallet-button" onClick={connectWallet} title={walletStatus}>
             <Wallet size={16} /> {walletAddress ? walletAddress.slice(0, 6) + "..." + walletAddress.slice(-4) : "Connect wallet"}
           </button>
+          {walletAddress && (
+            <button className="disconnect-button" onClick={disconnectWallet} title="Disconnect wallet">
+              Disconnect
+            </button>
+          )}
           <span className={walletStatus.startsWith("Connected") ? "wallet-status ok" : "wallet-status"} title={walletStatus}>{walletStatus}</span>
           <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle menu">
             {mobileMenu ? <X size={20} /> : <Menu size={20} />}
@@ -646,6 +725,13 @@ function App() {
 
         <YourLaunches
           walletAddress={walletAddress}
+          onMigrateLaunch={(token, creator) => {
+            setLocalLaunches((prev) => {
+              const next = prev.map((l) => (l.token.toLowerCase() === token.toLowerCase() ? { ...l, creator } : l));
+              try { window.localStorage.setItem("montra-strategy.launches.v1", JSON.stringify(next)); } catch { /* storage unavailable */ }
+              return next;
+            });
+          }}
           localLaunches={localLaunches}
           refreshKey={transactionHash}
           onConnect={connectWallet}
