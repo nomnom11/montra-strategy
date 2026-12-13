@@ -203,22 +203,35 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
     return () => { cancelled = true; };
   }, [tokens]);
 
-  // Sidebar: Moving now (top by volume, 1h stats) + Live trades merged
-  // from those tokens' trade feeds, polled every 20s.
+  // Sidebar: Moving now (top by volume, refreshed every 60s) + Live trades
+  // merged from those tokens' feeds, auto-polled every 6s. New trades are
+  // prepended with a highlight; relative times tick every second locally.
+  // Pauses while the tab is hidden, resumes instantly on return.
+  const [newTradeKeys, setNewTradeKeys] = useState<Set<string>>(new Set());
+  const [, setNowTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    let top: ApiToken[] = [];
+    let topAt = 0;
+    let inFlight: AbortController | null = null;
+    const seen = new Set<string>();
     const load = async () => {
+      if (document.hidden || inFlight) return;
+      const ctrl = new AbortController();
+      inFlight = ctrl;
       try {
-        const res = await fetch(`${API}/tokens?sort=volume&limit=5`);
-        if (!res.ok) return;
-        const d = await res.json();
-        const top = (Array.isArray(d.tokens) ? d.tokens : []) as ApiToken[];
-        if (cancelled) return;
-        setMoving(top);
+        if (top.length === 0 || Date.now() - topAt > 60_000) {
+          const res = await fetch(`${API}/tokens?sort=volume&limit=5`, { signal: ctrl.signal });
+          if (!res.ok) return;
+          const d = await res.json();
+          top = (Array.isArray(d.tokens) ? d.tokens : []) as ApiToken[];
+          topAt = Date.now();
+          if (!cancelled) setMoving(top);
+        }
         const feeds = await Promise.all(
           top.map(async (t) => {
             try {
-              const r = await fetch(`${API}/tokens/${t.address.toLowerCase()}/trades?limit=4`);
+              const r = await fetch(`${API}/tokens/${t.address.toLowerCase()}/trades?limit=3`, { signal: ctrl.signal });
               if (!r.ok) return [];
               const td = await r.json();
               return (Array.isArray(td.trades) ? td.trades : []).map(
@@ -231,14 +244,34 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
             } catch { return []; }
           })
         );
-        if (!cancelled) {
-          setLiveTrades(feeds.flat().sort((a, b) => b.t - a.t).slice(0, 12));
+        if (cancelled) return;
+        const fresh = feeds.flat().filter((x) => !seen.has(`${x.tokenAddress}-${x.id}`));
+        if (fresh.length === 0) return;
+        const firstLoad = seen.size === 0;
+        fresh.forEach((x) => seen.add(`${x.tokenAddress}-${x.id}`));
+        if (!firstLoad) {
+          setNewTradeKeys(new Set(fresh.map((x) => `${x.tokenAddress}-${x.id}`)));
+          window.setTimeout(() => { if (!cancelled) setNewTradeKeys(new Set()); }, 2500);
         }
-      } catch { /* sidebar keeps last data */ }
+        setLiveTrades((prev) =>
+          [...fresh, ...prev].sort((a, b) => b.t - a.t).slice(0, 12)
+        );
+      } catch { /* sidebar keeps last data */ } finally {
+        if (inFlight === ctrl) inFlight = null;
+      }
     };
     load();
-    const id = window.setInterval(() => { if (!document.hidden) load(); }, 20000);
-    return () => { cancelled = true; window.clearInterval(id); };
+    const poll = window.setInterval(load, 6000);
+    const tick = window.setInterval(() => { if (!document.hidden) setNowTick((x) => x + 1); }, 1000);
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisible);
+      inFlight?.abort();
+    };
   }, []);
 
   const copy = async (addr: string) => {
@@ -516,7 +549,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
               liveTrades.map((x) => {
                 const q = x.quoteAmount ? Number(x.quoteAmount) / 10 ** x.quoteDecimals : null;
                 return (
-                  <a key={`${x.tokenAddress}-${x.id}`} className="markets-live-row" href={`#token/${x.tokenAddress}`}>
+                  <a key={`${x.tokenAddress}-${x.id}`} className={newTradeKeys.has(`${x.tokenAddress}-${x.id}`) ? "markets-live-row is-new" : "markets-live-row"} href={`#token/${x.tokenAddress}`}>
                     <b className={x.isBuy ? "detail-up" : "detail-down"}>{x.isBuy ? "Buy" : "Sell"}</b>
                     <span>${x.tokenSymbol}</span>
                     <span className="markets-live-amount">
@@ -527,7 +560,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
                 );
               })
             )}
-            <p className="markets-side-note">From the most active markets, refreshed every 20s.</p>
+            <p className="markets-side-note">From the most active markets, updates automatically every few seconds.</p>
           </div>
         </aside>
       </div>
