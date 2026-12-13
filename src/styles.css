@@ -539,3 +539,5 @@ p { margin: 0; }
   .studio-header { padding: 24px 20px 20px; }
   .launch-config-panel { padding: 18px; }
 }
+
+.quote-logo{width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:-2px;margin-right:4px}
