@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Check, Copy, Flame, RefreshCw, Sparkles, Trophy } from "lucide-react";
+import { ArrowDownUp, ArrowUpRight, Check, Copy, Flame, RefreshCw, Sparkles, Trophy } from "lucide-react";
+import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
 
 type ApiToken = {
@@ -40,7 +41,7 @@ const ago = (ts?: number) => {
   return `${Math.floor(hours / 24)}d ago`;
 };
 
-export default function ExploreTokens() {
+export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget) => void }) {
   const [tab, setTab] = useState<Tab>("new");
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,6 +165,15 @@ export default function ExploreTokens() {
               <div className="launch-card-actions">
                 <button className="copy-ca" onClick={() => copy(t.address)}>
                   {copied === t.address ? <Check size={13} /> : <Copy size={13} />} {short(t.address)}
+                </button>
+                <button
+                  className="swap-card-button"
+                  onClick={() => onSwap?.({
+                    address: t.address, symbol: t.symbol, name: t.name, logo: t.imageUrl,
+                    quoteSymbol: t.quote?.symbol, quoteAddress: t.quote?.address
+                  })}
+                >
+                  <ArrowDownUp size={13} /> Swap
                 </button>
                 <a href={`https://montramarkets.xyz/token/${t.address}`} target="_blank" rel="noreferrer">
                   View on Montra <ArrowUpRight size={13} />
