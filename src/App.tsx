@@ -64,9 +64,111 @@ const initialForm: TokenForm = {
   twitter: ""
 };
 
+type Page =
+  | "home" | "create" | "markets" | "your-launches"
+  | "swap" | "claim-fees" | "docs" | "token";
+type Route = { page: Page; token?: string; anchor?: string };
+
+// Hash routing: one page per menu, shareable deep links, old anchors kept
+// as aliases (#explore -> Markets, #create-token -> Create).
+function parseRoute(hash: string): Route {
+  const h = hash.replace(/^#\/?/, "");
+  const token = h.match(/^token\/(0x[0-9a-fA-F]{40})$/);
+  if (token) return { page: "token", token: token[1] };
+  if (h === "docs" || h.startsWith("docs-")) return { page: "docs", anchor: h === "docs" ? undefined : h };
+  switch (h) {
+    case "":
+    case "home":
+      return { page: "home" };
+    case "how-it-works":
+    case "about":
+      return { page: "home", anchor: h };
+    case "create":
+    case "create-token":
+      return { page: "create" };
+    case "markets":
+    case "explore":
+      return { page: "markets" };
+    case "your-launches":
+      return { page: "your-launches" };
+    case "swap":
+      return { page: "swap" };
+    case "claim-fees":
+      return { page: "claim-fees" };
+    default:
+      return { page: "home" };
+  }
+}
+
+type MovingToken = {
+  address: string;
+  name: string;
+  symbol: string;
+  imageUrl?: string;
+  quote?: { symbol?: string };
+  volume1hUsd?: number;
+  volume24hUsd?: number;
+  traders1h?: number;
+  marketCapUsd?: number;
+};
+
+// Home preview: top moving markets (live Montra API), full table lives on
+// the Markets page.
+function HomeMoving() {
+  const [tokens, setTokens] = useState<MovingToken[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("https://api.montramarkets.xyz/api/tokens?sort=volume&limit=6&page=1")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : data.tokens ?? data.items ?? [];
+        setTokens(list.slice(0, 6));
+      })
+      .catch(() => { /* preview is optional; Markets page has full data */ });
+    return () => { cancelled = true; };
+  }, []);
+  const usd = (n?: number) =>
+    n === undefined || !Number.isFinite(n)
+      ? "—"
+      : n >= 1_000_000
+        ? `$${(n / 1_000_000).toFixed(2)}M`
+        : n >= 1000
+          ? `$${(n / 1000).toFixed(1)}K`
+          : `$${n.toFixed(2)}`;
+  return (
+    <section className="section home-moving" aria-label="Moving markets preview">
+      <div className="section-heading compact-heading">
+        <div><div className="eyebrow">MOVING NOW</div><h2>Markets in motion.</h2></div>
+        <a className="text-link" href="#markets">View all markets <ArrowRight size={14} /></a>
+      </div>
+      <div className="home-moving-grid">
+        {tokens.length === 0 ? (
+          <p className="home-moving-empty">Live markets load on the <a href="#markets">Markets page</a>.</p>
+        ) : tokens.map((t, i) => (
+          <a key={t.address} className="home-moving-card" href={`#token/${t.address}`}>
+            <span className="home-moving-rank">{i + 1}</span>
+            {t.imageUrl
+              ? <img className="home-moving-logo" src={t.imageUrl} alt="" loading="lazy" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+              : <span className="home-moving-logo fallback">{Array.from(t.symbol || "?")[0]}</span>}
+            <span className="home-moving-main">
+              <b>{t.name || t.symbol}</b>
+              <small>${t.symbol}{t.quote?.symbol ? ` · pair ${t.quote.symbol}` : ""}{t.traders1h ? ` · ${t.traders1h} traders` : ""}</small>
+            </span>
+            <span className="home-moving-vol"><b>{usd(t.volume1hUsd ?? t.volume24hUsd)}</b><small>vol</small></span>
+          </a>
+        ))}
+      </div>
+      <div className="hero-actions">
+        <a className="primary-button" href="#create">Create token <ArrowUpRight size={17} /></a>
+        <a className="secondary-button" href="#markets">Explore markets</a>
+      </div>
+    </section>
+  );
+}
+
 function App() {
   const [form, setForm] = useState<TokenForm>(initialForm);
-  const [showForm, setShowForm] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [logoName, setLogoName] = useState("");
   const [logoPreview, setLogoPreview] = useState("");
@@ -80,20 +182,27 @@ function App() {
   const uploadSeq = useRef(0);
   const [walletAddress, setWalletAddress] = useState("");
   const [swapTarget, setSwapTarget] = useState<SwapTarget | null>(null);
-  const [tokenRoute, setTokenRoute] = useState<string | null>(() => {
-    const m = window.location.hash.match(/^#token\/(0x[0-9a-fA-F]{40})$/);
-    return m ? m[1] : null;
-  });
-  const [docsRoute, setDocsRoute] = useState(() => /^#docs(-|$)/.test(window.location.hash));
+  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   useEffect(() => {
-    const onHash = () => {
-      const m = window.location.hash.match(/^#token\/(0x[0-9a-fA-F]{40})$/);
-      setTokenRoute(m ? m[1] : null);
-      setDocsRoute(/^#docs(-|$)/.test(window.location.hash));
-    };
+    const onHash = () => setRoute(parseRoute(window.location.hash));
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+  // Each menu is its own page: reset scroll on page change; in-page anchors
+  // (docs sections, how-it-works, about) scroll to their section instead.
+  const page = route.page;
+  const anchor = route.anchor;
+  useEffect(() => {
+    if (anchor) {
+      const el = document.getElementById(anchor);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+    }
+    window.scrollTo(0, 0);
+  }, [page, anchor, route.token]);
+  useEffect(() => { setMobileMenu(false); }, [page]);
 
   // Per-token swap modal: Escape closes, body scroll locks while open so the
   // list underneath keeps its scroll position.
@@ -546,28 +655,24 @@ function App() {
   }, []);
 
   const openLaunch = () => {
-    setShowForm(true);
-    window.setTimeout(() => {
-      document.getElementById("create-token")?.scrollIntoView({ behavior: "smooth" });
-    }, 50);
+    window.location.hash = "#create";
   };
 
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" aria-label="Montra Strategy home">
+        <a className="brand" href="#home" aria-label="Montra Strategy home">
           <img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" />
           <span>MONTRA <b>STRATEGY</b></span>
         </a>
         <nav className={mobileMenu ? "nav-links open" : "nav-links"}>
-          <a href="#create-token" onClick={() => { setShowForm(true); setMobileMenu(false); }}>Create token</a>
-          <a href="#explore" onClick={() => setMobileMenu(false)}>Explore</a>
-          <a href="#your-launches" onClick={() => setMobileMenu(false)}>Your launches</a>
-          <a href="#swap" onClick={() => setMobileMenu(false)}>Swap</a>
-          <a href="#claim-fees" onClick={() => setMobileMenu(false)}>Claim fees</a>
-          <a href="#docs" onClick={() => setMobileMenu(false)}>Docs</a>
-          <a href="#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a>
-          <a href="#about" onClick={() => setMobileMenu(false)}>About</a>
+          <a href="#home" className={page === "home" ? "active" : ""}>Home</a>
+          <a href="#create" className={page === "create" ? "active" : ""}>Create token</a>
+          <a href="#markets" className={page === "markets" || page === "token" ? "active" : ""}>Markets</a>
+          <a href="#your-launches" className={page === "your-launches" ? "active" : ""}>Your launches</a>
+          <a href="#swap" className={page === "swap" ? "active" : ""}>Swap</a>
+          <a href="#claim-fees" className={page === "claim-fees" ? "active" : ""}>Claim fees</a>
+          <a href="#docs" className={page === "docs" ? "active" : ""}>Docs</a>
         </nav>
         <div className="nav-actions">
           <span className="network-pill"><i /> Elysium</span>
@@ -586,21 +691,18 @@ function App() {
         </div>
       </header>
 
-      {docsRoute ? (
-        <main>
-          <DocsPage />
-        </main>
-      ) : tokenRoute ? (
-        <main>
+      <main>
+        {page === "docs" && <DocsPage />}
+        {page === "token" && route.token && (
           <TokenDetail
-            address={tokenRoute}
+            address={route.token}
             walletAddress={walletAddress}
             onConnect={connectWallet}
             getProvider={getWalletProvider}
           />
-        </main>
-      ) : (
-      <main>
+        )}
+        {page === "home" && (
+          <>
         <section className="hero">
           <div className="hero-copy">
             <div className="eyebrow"><span className="eyebrow-dot" /> INDEPENDENT LAUNCHPAD ON ELYSIUM</div>
@@ -653,7 +755,7 @@ function App() {
           <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
         </section>
 
-        <ExploreTokens onSwap={setSwapTarget} />
+        <HomeMoving />
 
         <section className="section how-section" id="how-it-works">
           <div className="section-heading">
@@ -676,6 +778,15 @@ function App() {
           </div>
         </section>
 
+        <section className="about-section" id="about">
+          <div className="about-mark"><img className="about-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /></div>
+          <div><div className="eyebrow">BUILT FOR ELYSIUM</div><h2>Independent interface.<br />Montra-native launch flow.</h2><p>Montra Strategy is an independent builder project. It is not an official Montra product or endorsement.</p></div>
+          <a href="https://montramarkets.xyz/docs/build" target="_blank" rel="noreferrer" className="round-link" aria-label="Read Montra builder docs"><ArrowUpRight size={20} /></a>
+        </section>
+          </>
+        )}
+        {page === "create" && (
+          <>
         <section className="create-section" id="create-token">
           <div className="create-intro">
             <div className="eyebrow">TOKEN STUDIO</div>
@@ -688,15 +799,7 @@ function App() {
               <div><span className="studio-kicker">NEW PROJECT</span><h3>Create token</h3></div>
               <span className="draft-badge">LIVE TERMS</span>
             </div>
-            {!showForm ? (
-              <div className="empty-studio">
-                <div className="empty-icon"><Sparkles size={22} /></div>
-                <h3>Your next launch starts here.</h3>
-                <p>Enter your token details, choose a quote pair like BLOB or HYPE, and simulate the launch before signing.</p>
-                <button className="primary-button" onClick={() => setShowForm(true)}>Create token <ArrowRight size={16} /></button>
-              </div>
-            ) : (
-              <div className="studio-content">
+            <div className="studio-content">
                 <div className="field-row">
                   <label>Token name<input value={form.name} maxLength={32} onChange={(e) => update("name", e.target.value)} placeholder="e.g. Montra Labs" /></label>
                   <label>Symbol<input value={form.symbol} onChange={(e) => update("symbol", Array.from(e.target.value.replace(/[^0-9\p{L}\p{M}#/=\p{Emoji_Presentation}]/ug, "")).slice(0, 10).join(""))} placeholder="e.g. MLAB" /></label>
@@ -751,8 +854,7 @@ function App() {
                 <div className="form-actions">
                   <button className="primary-button" type="button" disabled={!canPreview || !launchConfig || launchBusy || launchPhase === "done"} onClick={handleDirectLaunch}>{launchButtonLabel} <ArrowRight size={16} /></button>
                 </div>
-              </div>
-            )}
+            </div>
           </div>
         </section>
 
@@ -773,6 +875,10 @@ function App() {
           </div>
         </section>
 
+          </>
+        )}
+        {page === "markets" && <ExploreTokens onSwap={setSwapTarget} />}
+        {page === "your-launches" && (
         <YourLaunches
           walletAddress={walletAddress}
           onMigrateLaunch={(token, creator) => {
@@ -787,27 +893,24 @@ function App() {
           onConnect={connectWallet}
           onSwap={setSwapTarget}
         />
-
+        )}
+        {page === "swap" && (
         <SwapPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} />
-
+        )}
+        {page === "claim-fees" && (
         <ClaimFeesPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} onSwap={setSwapTarget} />
-
-        <section className="about-section" id="about">
-          <div className="about-mark"><img className="about-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /></div>
-          <div><div className="eyebrow">BUILT FOR ELYSIUM</div><h2>Independent interface.<br />Montra-native launch flow.</h2><p>Montra Strategy is an independent builder project. It is not an official Montra product or endorsement.</p></div>
-          <a href="https://montramarkets.xyz/docs/build" target="_blank" rel="noreferrer" className="round-link" aria-label="Read Montra builder docs"><ArrowUpRight size={20} /></a>
-        </section>
+        )}
       </main>
-      )}
 
       <footer className="footer">
         <div className="footer-brand">
-          <a className="brand" href="#"><img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /><span>MONTRA <b>STRATEGY</b></span></a>
+          <a className="brand" href="#home"><img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /><span>MONTRA <b>STRATEGY</b></span></a>
           <p>Independent builder project on Elysium. Not an official Montra product. Always simulate before you sign.</p>
         </div>
         <nav className="footer-links" aria-label="Footer">
-          <a href="#create-token" onClick={() => setShowForm(true)}>Create token</a>
-          <a href="#explore">Explore</a>
+          <a href="#home">Home</a>
+          <a href="#create">Create token</a>
+          <a href="#markets">Markets</a>
           <a href="#your-launches">Your launches</a>
           <a href="#swap">Swap</a>
           <a href="#claim-fees">Claim fees</a>
