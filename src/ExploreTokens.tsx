@@ -6,8 +6,9 @@ import { quoteLogo } from "./quoteLogos";
 
 // Markets table (Montra-style), all data live from the Montra API:
 // /api/tokens?sort|stage|route|quote|search&page&limit, /candles for
-// sparklines, per-token /trades merged for the live feed (no global
-// trades endpoint exists). Nothing is invented.
+// sparklines. Live trades come from on-chain hook swap events (below) so
+// every market is covered — the API has no global trades feed.
+// Nothing is invented.
 const API = "https://api.montramarkets.xyz/api";
 const PAGE_SIZE = 25;
 
@@ -16,6 +17,7 @@ type ApiToken = {
   name: string;
   symbol: string;
   imageUrl?: string;
+  poolId?: string;
   quote?: { symbol?: string; address?: string; decimals?: number; usd?: number };
   marketCapUsd?: number;
   volume24hUsd?: number;
@@ -29,8 +31,12 @@ type ApiToken = {
   graduation?: { stage?: string; progressBps?: number };
 };
 type LiveTrade = {
-  id: number; t: number; isBuy: boolean; tokenSymbol: string;
-  tokenAddress: string; quoteAmount?: string; quoteDecimals: number; quoteUsd?: number;
+  key: string; t: number; isBuy: boolean; tokenSymbol: string;
+  tokenAddress: string; imageUrl?: string; usdValue: number | null;
+};
+type PoolInfo = {
+  token: string; symbol: string; imageUrl?: string;
+  quoteSymbol: string; quoteAddress: string; quoteDecimals: number; quoteUsd?: number;
 };
 
 type Tab = "top" | "new" | "graduating" | "graduated" | "holders";
@@ -204,60 +210,186 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
   }, [tokens]);
 
   // Sidebar: Moving now (top by volume, refreshed every 60s) + Live trades
-  // merged from those tokens' feeds, auto-polled every 6s. New trades are
-  // prepended with a highlight; relative times tick every second locally.
-  // Pauses while the tab is hidden, resumes instantly on return.
+  // covering EVERY Montra market, on-chain: the Montra API has no global
+  // trades feed, so we poll swap events from the Montra hook (only Montra
+  // pools emit them; ~22/min measured 14 Dec 2026, block time ~0.19s) and
+  // match each with the PoolManager Swap log (amount0/amount1) in the same
+  // tx. poolId → token/quote mapping is cached (localStorage), seeded from
+  // API lists (volume/trending/new, which carry poolId); unknown pools are
+  // resolved from the tx receipt (Transfer matching the swap amounts) +
+  // token detail, then cached. Auto-poll every 6s, new rows highlighted,
+  // relative times tick every second, pause hidden / resume on return.
   const [newTradeKeys, setNewTradeKeys] = useState<Set<string>>(new Set());
   const [, setNowTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    let top: ApiToken[] = [];
-    let topAt = 0;
-    let inFlight: AbortController | null = null;
+    let inFlight = false;
+    let lastBlock = 0;
+    let firstLoad = true;
+    let seedAt = 0;
     const seen = new Set<string>();
+    const poolMap = new Map<string, PoolInfo>();
+    try {
+      const raw = window.localStorage.getItem("montra-strategy.poolMap.v1");
+      if (raw) for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, PoolInfo>)) poolMap.set(k, v);
+    } catch { /* storage unavailable */ }
+    const savePoolMap = () => {
+      try {
+        window.localStorage.setItem(
+          "montra-strategy.poolMap.v1",
+          JSON.stringify(Object.fromEntries([...poolMap.entries()].slice(-600)))
+        );
+      } catch { /* storage unavailable */ }
+    };
+
+    const RPC = "https://rpc.elysium.kinetiq.xyz";
+    const HOOK = "0x6b1216a40b65c83e9c9e18a562c446697b8cf8ec";
+    const POOL_MANAGER = "0xe2e105d3f7209a9da11f83ccf3e7398a753823f1";
+    const HOOK_SWAP = "0x15730ea868812d088dd2b9d6e2b8b49c155ac9c26e899e6041cd67fbfb9806b8";
+    const PM_SWAP = "0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f";
+    const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+    type Log = { address: string; topics: string[]; data: string; blockNumber: string; transactionHash: string; logIndex: string };
+    const rpc = async (method: string, params: unknown[]): Promise<unknown> => {
+      const res = await fetch(RPC, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      const d = await res.json();
+      if (d.error) throw new Error(d.error.message ?? "RPC error");
+      return d.result;
+    };
+    const word = (data: string, i: number) => {
+      const hex = data.slice(2 + i * 64, 2 + (i + 1) * 64);
+      const v = BigInt("0x" + (hex || "0"));
+      return v >= (1n << 255n) ? v - (1n << 256n) : v;
+    };
+
+    const seedPoolMap = async () => {
+      const lists = await Promise.all(
+        ["volume", "trending", "new"].map(async (sort) => {
+          try {
+            const res = await fetch(`${API}/tokens?sort=${sort}&limit=100`);
+            if (!res.ok) return [] as ApiToken[];
+            const d = await res.json();
+            return (Array.isArray(d.tokens) ? d.tokens : []) as ApiToken[];
+          } catch { return [] as ApiToken[]; }
+        })
+      );
+      for (const t of lists.flat()) {
+        if (!t.poolId || !t.address) continue;
+        poolMap.set(t.poolId.toLowerCase(), {
+          token: t.address,
+          symbol: t.symbol,
+          imageUrl: t.imageUrl,
+          quoteSymbol: t.quote?.symbol ?? "HYPE",
+          quoteAddress: t.quote?.address ?? "0x0000000000000000000000000000000000000000",
+          quoteDecimals: t.quote?.decimals ?? 18,
+          quoteUsd: t.quote?.usd
+        });
+      }
+      seedAt = Date.now();
+      savePoolMap();
+      const movingRes = lists[0].slice(0, 5);
+      if (!cancelled && movingRes.length) setMoving(movingRes);
+    };
+
+    // Resolve an unknown pool from its swap tx receipt: the token contract
+    // is the Transfer whose value matches a PoolManager swap amount and
+    // whose API detail confirms this poolId.
+    const resolvePool = async (poolId: string, txHash: string, amounts: bigint[]): Promise<PoolInfo | null> => {
+      try {
+        const receipt = (await rpc("eth_getTransactionReceipt", [txHash])) as { logs?: Log[] } | null;
+        const quoteAddrs = new Set(SUPPORTED_QUOTES.map((q) => q.address.toLowerCase()));
+        const candidates = new Set<string>();
+        for (const log of receipt?.logs ?? []) {
+          if (log.topics[0] !== TRANSFER) continue;
+          const addr = log.address.toLowerCase();
+          if (quoteAddrs.has(addr) || addr === HOOK || addr === POOL_MANAGER) continue;
+          const value = word(log.data, 0);
+          if (amounts.some((a) => (a < 0n ? -a : a) === value)) candidates.add(addr);
+        }
+        for (const addr of candidates) {
+          try {
+            const res = await fetch(`${API}/tokens/${addr}`);
+            if (!res.ok) continue;
+            const d = await res.json();
+            if (String(d.poolId ?? "").toLowerCase() !== poolId) continue;
+            const info: PoolInfo = {
+              token: String(d.address ?? addr),
+              symbol: String(d.symbol ?? "?"),
+              imageUrl: typeof d.imageUrl === "string" ? d.imageUrl : undefined,
+              quoteSymbol: String(d.quote?.symbol ?? "HYPE"),
+              quoteAddress: String(d.quote?.address ?? "0x0000000000000000000000000000000000000000"),
+              quoteDecimals: typeof d.quote?.decimals === "number" ? d.quote.decimals : 18,
+              quoteUsd: typeof d.quote?.usd === "number" ? d.quote.usd : undefined
+            };
+            poolMap.set(poolId, info);
+            savePoolMap();
+            return info;
+          } catch { /* try next candidate */ }
+        }
+      } catch { /* unresolved this round; retried on next poll */ }
+      return null;
+    };
+
     const load = async () => {
       if (document.hidden || inFlight) return;
-      const ctrl = new AbortController();
-      inFlight = ctrl;
+      inFlight = true;
       try {
-        if (top.length === 0 || Date.now() - topAt > 60_000) {
-          const res = await fetch(`${API}/tokens?sort=volume&limit=5`, { signal: ctrl.signal });
-          if (!res.ok) return;
-          const d = await res.json();
-          top = (Array.isArray(d.tokens) ? d.tokens : []) as ApiToken[];
-          topAt = Date.now();
-          if (!cancelled) setMoving(top);
+        if (seedAt === 0 || Date.now() - seedAt > 60_000) await seedPoolMap();
+        const headHex = (await rpc("eth_blockNumber", [])) as string;
+        const head = parseInt(headHex, 16);
+        const from = lastBlock === 0 ? Math.max(0, head - 1800) : lastBlock + 1;
+        if (from > head) return;
+        const [hookLogs, pmLogs, headBlock] = await Promise.all([
+          rpc("eth_getLogs", [{ address: HOOK, topics: [HOOK_SWAP], fromBlock: "0x" + from.toString(16), toBlock: headHex }]) as Promise<Log[]>,
+          rpc("eth_getLogs", [{ address: POOL_MANAGER, topics: [PM_SWAP], fromBlock: "0x" + from.toString(16), toBlock: headHex }]) as Promise<Log[]>,
+          rpc("eth_getBlockByNumber", [headHex, false]) as Promise<{ timestamp: string } | null>
+        ]);
+        const headTs = headBlock ? parseInt(headBlock.timestamp, 16) * 1000 : Date.now();
+        const pmByKey = new Map<string, Log>();
+        for (const log of pmLogs) pmByKey.set(`${log.transactionHash}-${log.topics[1]?.toLowerCase()}`, log);
+
+        const swaps = hookLogs
+          .filter((l) => !seen.has(`${l.transactionHash}-${l.logIndex}`))
+          .slice(-40);
+        const fresh: LiveTrade[] = [];
+        for (const log of swaps) {
+          const key = `${log.transactionHash}-${log.logIndex}`;
+          const poolId = (log.topics[1] ?? "").toLowerCase();
+          const pm = pmByKey.get(`${log.transactionHash}-${poolId}`);
+          if (!pm) continue; // retried next poll (not marked seen)
+          const amount0 = word(pm.data, 0);
+          const amount1 = word(pm.data, 1);
+          let info = poolMap.get(poolId) ?? null;
+          if (!info) info = await resolvePool(poolId, log.transactionHash, [amount0, amount1]);
+          if (!info) continue; // unresolved; retried next poll
+          seen.add(key);
+          const tokenIs0 = info.token.toLowerCase() < info.quoteAddress.toLowerCase();
+          const tokenDelta = tokenIs0 ? amount0 : amount1;
+          const quoteDelta = tokenIs0 ? amount1 : amount0;
+          const quoteAmount = Number(quoteDelta < 0n ? -quoteDelta : quoteDelta) / 10 ** info.quoteDecimals;
+          fresh.push({
+            key,
+            t: headTs - (head - parseInt(log.blockNumber, 16)) * 190,
+            isBuy: tokenDelta < 0n,
+            tokenSymbol: info.symbol,
+            tokenAddress: info.token,
+            imageUrl: info.imageUrl,
+            usdValue: info.quoteUsd ? quoteAmount * info.quoteUsd : null
+          });
         }
-        const feeds = await Promise.all(
-          top.map(async (t) => {
-            try {
-              const r = await fetch(`${API}/tokens/${t.address.toLowerCase()}/trades?limit=3`, { signal: ctrl.signal });
-              if (!r.ok) return [];
-              const td = await r.json();
-              return (Array.isArray(td.trades) ? td.trades : []).map(
-                (x: { id: number; t: number; isBuy: boolean; quoteAmount?: string }): LiveTrade => ({
-                  id: x.id, t: x.t, isBuy: x.isBuy, tokenSymbol: t.symbol,
-                  tokenAddress: t.address, quoteAmount: x.quoteAmount,
-                  quoteDecimals: t.quote?.decimals ?? 18, quoteUsd: t.quote?.usd
-                })
-              );
-            } catch { return []; }
-          })
-        );
-        if (cancelled) return;
-        const fresh = feeds.flat().filter((x) => !seen.has(`${x.tokenAddress}-${x.id}`));
-        if (fresh.length === 0) return;
-        const firstLoad = seen.size === 0;
-        fresh.forEach((x) => seen.add(`${x.tokenAddress}-${x.id}`));
+        lastBlock = head;
+        if (cancelled || fresh.length === 0) { firstLoad = false; return; }
         if (!firstLoad) {
-          setNewTradeKeys(new Set(fresh.map((x) => `${x.tokenAddress}-${x.id}`)));
+          setNewTradeKeys(new Set(fresh.map((x) => x.key)));
           window.setTimeout(() => { if (!cancelled) setNewTradeKeys(new Set()); }, 2500);
         }
-        setLiveTrades((prev) =>
-          [...fresh, ...prev].sort((a, b) => b.t - a.t).slice(0, 12)
-        );
-      } catch { /* sidebar keeps last data */ } finally {
-        if (inFlight === ctrl) inFlight = null;
+        firstLoad = false;
+        setLiveTrades((prev) => [...fresh.reverse(), ...prev].slice(0, 12));
+      } catch { /* sidebar keeps last data; next poll retries */ } finally {
+        inFlight = false;
       }
     };
     load();
@@ -270,7 +402,6 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
       window.clearInterval(poll);
       window.clearInterval(tick);
       document.removeEventListener("visibilitychange", onVisible);
-      inFlight?.abort();
     };
   }, []);
 
@@ -546,21 +677,17 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
             {liveTrades.length === 0 ? (
               <p className="markets-side-empty">Loading live trades…</p>
             ) : (
-              liveTrades.map((x) => {
-                const q = x.quoteAmount ? Number(x.quoteAmount) / 10 ** x.quoteDecimals : null;
-                return (
-                  <a key={`${x.tokenAddress}-${x.id}`} className={newTradeKeys.has(`${x.tokenAddress}-${x.id}`) ? "markets-live-row is-new" : "markets-live-row"} href={`#token/${x.tokenAddress}`}>
-                    <b className={x.isBuy ? "detail-up" : "detail-down"}>{x.isBuy ? "Buy" : "Sell"}</b>
-                    <span>${x.tokenSymbol}</span>
-                    <span className="markets-live-amount">
-                      {q !== null && x.quoteUsd ? usd(q * x.quoteUsd) : "—"}
-                    </span>
-                    <small>{ago(x.t)}</small>
-                  </a>
-                );
-              })
+              liveTrades.map((x) => (
+                <a key={x.key} className={newTradeKeys.has(x.key) ? "markets-live-row is-new" : "markets-live-row"} href={`#token/${x.tokenAddress}`}>
+                  <b className={x.isBuy ? "detail-up" : "detail-down"}>{x.isBuy ? "Buy" : "Sell"}</b>
+                  {x.imageUrl ? <img className="markets-live-logo" src={x.imageUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}
+                  <span>${x.tokenSymbol}</span>
+                  <span className="markets-live-amount">{usd(x.usdValue)}</span>
+                  <small>{ago(x.t)}</small>
+                </a>
+              ))
             )}
-            <p className="markets-side-note">From the most active markets, updates automatically every few seconds.</p>
+            <p className="markets-side-note">Every Montra market, live on-chain — updates automatically every few seconds.</p>
           </div>
         </aside>
       </div>
