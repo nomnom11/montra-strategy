@@ -57,7 +57,7 @@ const publicClient = createPublicClient({
 
 export async function parseQuoteAmount(value: string, quoteAddress: Address): Promise<bigint> {
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) {
-    throw new Error("First Buy harus berupa angka yang valid.");
+    throw new Error("First Buy must be a valid number.");
   }
 
   const decimals = quoteAddress.toLowerCase() === ZERO_ADDRESS.toLowerCase()
@@ -96,13 +96,13 @@ export async function approveQuoteToken(
   expectedConfig: ExpectedConfig
 ) {
   if (firstBuyAmount <= 0n) {
-    throw new Error("First Buy harus lebih besar dari 0 untuk approval.");
+    throw new Error("First Buy must be greater than 0 for approval.");
   }
 
   const tokenAddress = expectedConfig.quoteAddress;
 
   if (tokenAddress.toLowerCase() === ZERO_ADDRESS.toLowerCase()) {
-    throw new Error("Konfigurasi ini menggunakan HYPE. Approval ERC20 tidak diperlukan.");
+    throw new Error("This configuration uses HYPE. No ERC20 approval is needed.");
   }
 
   const walletClient = createWalletClient({
@@ -116,11 +116,11 @@ export async function approveQuoteToken(
   ]);
 
   if (chainId !== 99901) {
-    throw new Error("Wallet harus berada di jaringan Elysium.");
+    throw new Error("Your wallet must be on the Elysium network.");
   }
 
   if (!accounts[0] || accounts[0].toLowerCase() !== account.toLowerCase()) {
-    throw new Error("Akun wallet berubah. Hubungkan ulang wallet.");
+    throw new Error("Wallet account changed. Reconnect your wallet.");
   }
 
   const currentFactory = await publicClient.readContract({
@@ -133,7 +133,7 @@ export async function approveQuoteToken(
   if (
     currentFactory.toLowerCase() === ZERO_ADDRESS.toLowerCase()
   ) {
-    throw new Error("Alamat Factory tidak sesuai Registry. Muat ulang konfigurasi.");
+    throw new Error("Factory address does not match the Registry. Reload the configuration.");
   }
 
   const [balance, allowance] = await Promise.all([
@@ -152,7 +152,7 @@ export async function approveQuoteToken(
   ]);
 
   if (balance < firstBuyAmount) {
-    throw new Error("Saldo token quote tidak cukup untuk First Buy.");
+    throw new Error("Not enough quote token balance for the First Buy.");
   }
 
   if (allowance >= firstBuyAmount) {
@@ -181,7 +181,7 @@ export async function approveQuoteToken(
   });
 
   if (updatedAllowance < firstBuyAmount) {
-    throw new Error("Transaksi approval selesai, tetapi allowance masih belum cukup.");
+    throw new Error("Approval transaction completed, but the allowance is still not enough.");
   }
 
   return {
@@ -210,14 +210,14 @@ export async function executeLaunch(
   ]);
 
   if (chainId !== 99901) {
-    throw new Error("Wallet harus berada di jaringan Elysium.");
+    throw new Error("Your wallet must be on the Elysium network.");
   }
 
   if (
     !accounts[0] ||
     accounts[0].toLowerCase() !== account.toLowerCase()
   ) {
-    throw new Error("Akun wallet berubah. Hubungkan ulang dan jalankan Preflight.");
+    throw new Error("Wallet account changed. Reconnect and run Preflight again.");
   }
 
   const currentFactory = await publicClient.readContract({
@@ -230,11 +230,11 @@ export async function executeLaunch(
   if (
     currentFactory.toLowerCase() !== expectedFactoryAddress.toLowerCase()
   ) {
-    throw new Error("Factory Registry berubah. Jalankan Preflight kembali.");
+    throw new Error("The Factory Registry changed. Run Preflight again.");
   }
 
   if (currentFactory.toLowerCase() === ZERO_ADDRESS.toLowerCase()) {
-    throw new Error("Registry mengembalikan alamat Factory kosong.");
+    throw new Error("The Registry returned an empty Factory address.");
   }
 
   // Simulasi ulang memakai salt dan parameter yang sama.
@@ -249,7 +249,7 @@ export async function executeLaunch(
     freshPreflight.factoryAddress.toLowerCase() !==
     currentFactory.toLowerCase()
   ) {
-    throw new Error("Factory berubah selama pemeriksaan. Transaksi dibatalkan.");
+    throw new Error("The Factory changed during the check. Transaction cancelled.");
   }
 
   const hash = await walletClient.writeContract({
