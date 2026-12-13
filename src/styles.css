@@ -518,11 +518,16 @@ p { margin: 0; }
   align-self: flex-start; padding: 8px 14px; border-radius: 999px;
   background: rgba(23,217,174,0.09); border: 1px solid var(--border-strong);
 }
-.upload-actions {
-  padding: 18px; border-radius: 16px;
-  background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.06);
+.logo-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.logo-thumb { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; border: 1px solid var(--border-strong); }
+.upload-note { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.upload-note.ready { color: var(--mint-2); font-weight: 600; }
+.upload-note.error { color: #ff8a8a; }
+.retry-button {
+  border: 1px solid rgba(255,138,138,0.5); background: transparent; color: #ff8a8a;
+  border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
 }
-.upload-status { line-height: 1.7; }
+.retry-button:hover { background: rgba(255,138,138,0.12); }
 .form-actions { padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
 .form-actions .primary-button { padding: 16px 28px; font-size: 15px; }
 .form-actions .secondary-button { padding: 15px 22px; }
