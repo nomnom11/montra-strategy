@@ -5,6 +5,7 @@ import ExploreTokens from "./ExploreTokens";
 import SwapPanel, { type SwapTarget } from "./SwapPanel";
 import ClaimFeesPanel from "./ClaimFeesPanel";
 import TokenDetail from "./TokenDetail";
+import DocsPage from "./DocsPage";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
 import { createWalletClient, custom, defineChain, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
@@ -83,10 +84,12 @@ function App() {
     const m = window.location.hash.match(/^#token\/(0x[0-9a-fA-F]{40})$/);
     return m ? m[1] : null;
   });
+  const [docsRoute, setDocsRoute] = useState(() => /^#docs(-|$)/.test(window.location.hash));
   useEffect(() => {
     const onHash = () => {
       const m = window.location.hash.match(/^#token\/(0x[0-9a-fA-F]{40})$/);
       setTokenRoute(m ? m[1] : null);
+      setDocsRoute(/^#docs(-|$)/.test(window.location.hash));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -562,6 +565,7 @@ function App() {
           <a href="#your-launches" onClick={() => setMobileMenu(false)}>Your launches</a>
           <a href="#swap" onClick={() => setMobileMenu(false)}>Swap</a>
           <a href="#claim-fees" onClick={() => setMobileMenu(false)}>Claim fees</a>
+          <a href="#docs" onClick={() => setMobileMenu(false)}>Docs</a>
           <a href="#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a>
           <a href="#about" onClick={() => setMobileMenu(false)}>About</a>
         </nav>
@@ -582,7 +586,11 @@ function App() {
         </div>
       </header>
 
-      {tokenRoute ? (
+      {docsRoute ? (
+        <main>
+          <DocsPage />
+        </main>
+      ) : tokenRoute ? (
         <main>
           <TokenDetail
             address={tokenRoute}
@@ -803,6 +811,7 @@ function App() {
           <a href="#your-launches">Your launches</a>
           <a href="#swap">Swap</a>
           <a href="#claim-fees">Claim fees</a>
+          <a href="#docs">Docs</a>
           <a href="#how-it-works">How it works</a>
         </nav>
         <div className="footer-links">
