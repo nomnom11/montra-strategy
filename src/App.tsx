@@ -112,6 +112,86 @@ type MovingToken = {
   marketCapUsd?: number;
 };
 
+type GlobalStatsData = {
+  volume24hUsd: number;
+  swaps24h: number;
+  paidUsd: number;
+  feesUsd: number;
+  tokensLaunched: number;
+  launched24h: number;
+  swaps: number;
+};
+
+// Global Montra platform stats (live /api/stats), refreshed every minute.
+// "Paid to creators & holders" = total fees minus protocol fees, summed
+// from the API's per-quote breakdown — same figure Montra shows.
+function GlobalStats() {
+  const [stats, setStats] = useState<GlobalStatsData | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      fetch("https://api.montramarkets.xyz/api/stats")
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d) => {
+          if (cancelled) return;
+          const protocolUsd = Array.isArray(d.byQuote)
+            ? d.byQuote.reduce((sum: number, q: { protocolFeesUsd?: number }) => sum + (q.protocolFeesUsd ?? 0), 0)
+            : 0;
+          setStats({
+            volume24hUsd: d.volume24hUsd,
+            swaps24h: d.swaps24h,
+            paidUsd: (d.feesUsd ?? 0) - protocolUsd,
+            feesUsd: d.feesUsd,
+            tokensLaunched: d.tokensLaunched,
+            launched24h: d.launched24h,
+            swaps: d.swaps,
+          });
+        })
+        .catch(() => { /* keep last good values / skeleton */ });
+    };
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, []);
+  const usd = (n?: number) =>
+    n === undefined || !Number.isFinite(n)
+      ? "—"
+      : n >= 1_000_000
+        ? `$${(n / 1_000_000).toFixed(2)}M`
+        : n >= 1000
+          ? `$${(n / 1000).toFixed(1)}K`
+          : `$${n.toFixed(2)}`;
+  const num = (n?: number) =>
+    n === undefined || !Number.isFinite(n) ? "—" : Math.round(n).toLocaleString("en-US");
+  const cells = stats
+    ? [
+        { label: "Volume 24h", value: usd(stats.volume24hUsd), sub: `${num(stats.swaps24h)} trades` },
+        { label: "Paid to creators & holders", value: usd(stats.paidUsd), sub: `of ${usd(stats.feesUsd)} in fees` },
+        { label: "Tokens launched", value: num(stats.tokensLaunched), sub: `${num(stats.launched24h)} in the last day` },
+        { label: "Trades", value: num(stats.swaps), sub: "all time on Montra" },
+      ]
+    : null;
+  return (
+    <section className="global-stats" aria-label="Montra platform statistics">
+      {cells
+        ? cells.map((c) => (
+            <div key={c.label} className="global-stat">
+              <span className="global-stat-label">{c.label}</span>
+              <strong className="global-stat-value">{c.value}</strong>
+              <span className="global-stat-sub">{c.sub}</span>
+            </div>
+          ))
+        : [0, 1, 2, 3].map((i) => (
+            <div key={i} className="global-stat" aria-hidden="true">
+              <span className="skeleton global-stat-skeleton-label" />
+              <span className="skeleton global-stat-skeleton-value" />
+              <span className="skeleton global-stat-skeleton-sub" />
+            </div>
+          ))}
+    </section>
+  );
+}
+
 // Home preview: top moving markets (live Montra API), full table lives on
 // the Markets page.
 function HomeMoving() {
@@ -748,12 +828,7 @@ function App() {
           </div>
         </section>
 
-        <section className="stats-strip" aria-label="Platform details">
-          <div><span className="stat-label">NETWORK</span><strong>Elysium</strong></div>
-          <div><span className="stat-label">CHAIN ID</span><strong>99901</strong></div>
-          <div><span className="stat-label">QUOTE ASSETS</span><strong>54 pairs</strong></div>
-          <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
-        </section>
+        <GlobalStats />
 
         <HomeMoving />
 
