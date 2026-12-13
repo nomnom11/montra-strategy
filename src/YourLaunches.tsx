@@ -183,7 +183,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
       ) : (
         <div className="launches-grid">
           {pending.map((l) => (
-            <article className="launch-card" key={l.token}>
+            <article className="launch-card clickable" key={l.token} onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a")) window.location.hash = `token/${l.token}`; }}>
               <div className="launch-card-top">
                 <div className="launch-avatar">
                   {imageSrc(l.image) ? <img src={imageSrc(l.image)} alt={l.symbol} loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : Array.from(l.symbol || "?")[0]}
@@ -217,7 +217,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
             </article>
           ))}
           {tokens.map((t) => (
-            <article className="launch-card" key={t.address}>
+            <article className="launch-card clickable" key={t.address} onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a")) window.location.hash = `token/${t.address}`; }}>
               <div className="launch-card-top">
                 <div className="launch-avatar">
                   {t.imageUrl ? <img src={t.imageUrl} alt={t.symbol} loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : Array.from(t.symbol || "?")[0]}
