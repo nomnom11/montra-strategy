@@ -10,7 +10,8 @@ import {
   type Address,
   type Hex
 } from "viem";
-import { ArrowUpRight, Coins, RefreshCw, Wallet } from "lucide-react";
+import { ArrowDownUp, ArrowUpRight, Coins, RefreshCw, Wallet } from "lucide-react";
+import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
 
 // Creator-fee claim paths, verified read-only on Elysium (14 Dec 2026):
@@ -192,7 +193,7 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string): FeeRow 
   return null;
 }
 
-export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider }: Props) {
+export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, onSwap }: Props & { onSwap?: (target: SwapTarget) => void }) {
   const [rows, setRows] = useState<FeeRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -425,6 +426,15 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider }
                   <a href={`https://montramarkets.xyz/token/${r.token}`} target="_blank" rel="noreferrer">
                     View on Montra <ArrowUpRight size={13} />
                   </a>
+                  <button
+                    className="swap-card-button"
+                    onClick={() => onSwap?.({
+                      address: r.token, symbol: r.symbol, name: r.name, logo: r.imageUrl,
+                      quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress
+                    })}
+                  >
+                    <ArrowDownUp size={13} /> Swap
+                  </button>
                   {r.kind !== "holders" ? (
                     <button
                       className="primary-button claim-button"
