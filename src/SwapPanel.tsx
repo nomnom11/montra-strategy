@@ -133,9 +133,12 @@ type Props = {
   initialTarget?: SwapTarget | null;
   // Embedded in the per-token modal: render only the card, no section heading.
   embedded?: boolean;
+  // Token detail page: Buy/Sell tabs, pay-with = the token's quote (the only
+  // routable direct pool), receive side fixed to the token.
+  variant?: "detail";
 };
 
-export default function SwapPanel({ walletAddress, onConnect, getProvider, initialTarget, embedded }: Props) {
+export default function SwapPanel({ walletAddress, onConnect, getProvider, initialTarget, embedded, variant }: Props) {
   const [tokens, setTokens] = useState<SwapToken[]>(QUOTE_TOKENS);
   const [fromToken, setFromToken] = useState<SwapToken>(() => resolveQuote(initialTarget));
   const [toToken, setToToken] = useState<SwapToken>(() =>
@@ -393,6 +396,16 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
   }, [search, tokens]);
 
   const filteredTokens = useMemo(() => {
+    // Detail page: pay-with is limited to the routable direct pair.
+    if (variant === "detail" && initialTarget) {
+      const pair = [resolveQuote(initialTarget), {
+        address: initialTarget.address, symbol: initialTarget.symbol,
+        name: initialTarget.name, logo: initialTarget.logo ?? quoteLogo(initialTarget.address),
+        group: "Token"
+      }];
+      const q = search.trim().toLowerCase();
+      return q ? pair.filter((t) => t.symbol.toLowerCase().includes(q)) : pair;
+    }
     const q = search.trim().toLowerCase();
     if (!q) return tokens;
     return tokens.filter((t) =>
@@ -400,7 +413,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
       (t.name ?? "").toLowerCase().includes(q) ||
       t.address.toLowerCase().includes(q)
     );
-  }, [tokens, search]);
+  }, [tokens, search, variant, initialTarget]);
 
   const minOut = quoteOut !== null
     ? (quoteOut * BigInt(Math.round((100 - effectiveSlippage) * 100))) / 10000n
@@ -515,7 +528,9 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                       ? "Swap again"
                       : phase === "error"
                         ? "Retry swap"
-                        : `Swap ${fromToken.symbol} → ${toToken.symbol}`;
+                        : variant === "detail" && initialTarget
+                          ? `${toToken.address.toLowerCase() === initialTarget.address.toLowerCase() ? "Buy" : "Sell"} ${initialTarget.symbol}`
+                          : `Swap ${fromToken.symbol} → ${toToken.symbol}`;
 
   const tokenButton = (t: SwapToken, side: "from" | "to") => (
     <button type="button" className="swap-token-button" onClick={() => { setPickerSide(pickerSide === side ? null : side); setSearch(""); }}>
@@ -537,12 +552,33 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
     );
   };
 
+  const detailBuy = variant === "detail" && initialTarget
+    ? toToken.address.toLowerCase() === initialTarget.address.toLowerCase()
+    : true;
+  const setDetailSide = (buy: boolean) => { if (buy !== detailBuy) flip(); };
+
   const card = (
       <div className="swap-card">
+        {variant === "detail" && initialTarget && (
+          <>
+            <div className="detail-trade-tabs" role="tablist" aria-label="Buy or sell">
+              <button type="button" role="tab" aria-selected={detailBuy}
+                className={detailBuy ? "detail-trade-tab active buy" : "detail-trade-tab"}
+                onClick={() => setDetailSide(true)}>Buy</button>
+              <button type="button" role="tab" aria-selected={!detailBuy}
+                className={!detailBuy ? "detail-trade-tab active sell" : "detail-trade-tab"}
+                onClick={() => setDetailSide(false)}>Sell</button>
+            </div>
+            <div className="detail-paywith">
+              <span>{detailBuy ? "Pay with" : "You sell"}</span>
+              {tokenButton(fromToken, "from")}
+            </div>
+          </>
+        )}
         <div className="swap-box">
           <div className="swap-box-head"><span>You pay</span>{balanceLine(fromToken)}</div>
           <div className="swap-box-row">
-            {tokenButton(fromToken, "from")}
+            {variant !== "detail" && tokenButton(fromToken, "from")}
             <input
               className="swap-amount"
               type="number" min="0" step="any" inputMode="decimal"
@@ -554,16 +590,25 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
           </div>
         </div>
 
+        {variant !== "detail" && (
         <div className="swap-flip-row">
           <button type="button" className="swap-flip" onClick={flip} aria-label="Flip swap direction">
             <ArrowDownUp size={17} />
           </button>
         </div>
+        )}
 
         <div className="swap-box">
           <div className="swap-box-head"><span>You receive · estimated</span>{balanceLine(toToken)}</div>
           <div className="swap-box-row">
-            {tokenButton(toToken, "to")}
+            {variant === "detail" ? (
+              <span className="swap-token-button static">
+                {toToken.logo
+                  ? <img className="swap-token-logo" src={toToken.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                  : <span className="quote-initial">{toToken.symbol.slice(0, 1)}</span>}
+                <b>{toToken.symbol}</b>
+              </span>
+            ) : tokenButton(toToken, "to")}
             <input
               className="swap-amount" type="text" readOnly placeholder="0.0"
               value={quoting ? "…" : quoteOut !== null ? fmtAmount(quoteOut, toDecimals) : ""}
@@ -654,6 +699,27 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
             <span className="summary-chip">Rate <b>1 {fromToken.symbol} ≈ {fmtAmount((quoteOut * parseUnits("1", fromDecimals)) / parsedAmountIn, toDecimals)} {toToken.symbol}</b></span>
             {impactPct !== null && <span className="summary-chip">Price impact <b>~{impactPct.toFixed(2)}%</b></span>}
             {minOut !== null && <span className="summary-chip">Min received <b>{fmtAmount(minOut, toDecimals)} {toToken.symbol}</b></span>}
+          </div>
+        )}
+
+        {variant === "detail" && (
+          <div className="detail-route" aria-label="Route">
+            <div className="detail-route-row">
+              <span>You receive</span>
+              <b>{quoteOut !== null ? `${fmtAmount(quoteOut, toDecimals)} ${toToken.symbol}` : "—"}</b>
+            </div>
+            <div className="detail-route-row">
+              <span>Min received</span>
+              <b>{minOut !== null ? `${fmtAmount(minOut, toDecimals)} ${toToken.symbol}` : "—"}</b>
+            </div>
+            <div className="detail-route-row">
+              <span>Route · 1 pool</span>
+              <b>{fromToken.symbol} → {toToken.symbol}{impactPct !== null ? ` · impact ~${impactPct.toFixed(2)}%` : ""}</b>
+            </div>
+            <p className="config-message">
+              Direct Montra pool only — {initialTarget?.symbol} trades against {detailBuy ? fromToken.symbol : toToken.symbol}.
+              Multi-hop routes (e.g. via HYPE) are not executed here.
+            </p>
           </div>
         )}
 
