@@ -1067,6 +1067,14 @@ img { max-width: 100%; }
 .markets-live-row span { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .markets-live-amount { margin-left: auto; font-family: var(--font-mono); font-weight: 600 !important; }
 .markets-live-row small { color: var(--faint); font-size: 11.5px; flex: none; }
+@keyframes trade-in {
+  from { background: rgba(23, 217, 174, 0.22); }
+  to { background: transparent; }
+}
+.markets-live-row.is-new, .detail-table tr.is-new td { animation: trade-in 2.4s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .markets-live-row.is-new, .detail-table tr.is-new td { animation: none; }
+}
 @media (max-width: 1080px) {
   .markets-layout { grid-template-columns: 1fr; }
   .markets-sidebar { position: static; }
