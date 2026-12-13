@@ -1204,3 +1204,35 @@ img { max-width: 100%; }
 }
 .detail-new-trades:hover { background: rgba(8,52,39,0.97); }
 @media (max-width: 560px) { .detail-table-wrap { max-height: 420px; } }
+
+/* ---------- Token detail market-data panels ---------- */
+.detail-market-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px; align-items: start;
+}
+.detail-market-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.detail-market-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+}
+.detail-market-head h3 { margin: 0 0 8px; }
+.detail-market-head span { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.detail-market-lead { margin: 0 0 8px; }
+.detail-add-liquidity {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 16px;
+  text-decoration: none;
+}
+.detail-fee-bar {
+  display: flex; height: 7px; border-radius: 999px; overflow: hidden;
+  background: rgba(255,255,255,0.07); margin: 8px 0 10px;
+}
+.detail-fee-bar span { display: block; height: 100%; min-width: 0; }
+.detail-fee-bar-lp { background: var(--mint); }
+.detail-fee-bar-protocol { background: rgba(255,255,255,0.45); }
+.detail-fee-bar-creator { background: #f5c86b; }
+.detail-fee-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 6px;
+  color: var(--muted); font-size: 12.5px;
+}
+@media (max-width: 900px) {
+  .detail-market-grid { grid-template-columns: 1fr; }
+}
