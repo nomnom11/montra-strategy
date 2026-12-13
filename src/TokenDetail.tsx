@@ -309,6 +309,8 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
   // rows prepend with a highlight; relative times tick every second.
   // Pauses while the tab is hidden, resumes instantly on return.
   const [newTradeIds, setNewTradeIds] = useState<Set<number>>(new Set());
+  const [pendingNew, setPendingNew] = useState(0);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (tab !== "trades") return;
     let inFlight = false;
@@ -324,6 +326,15 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
           if (prev.length > 0) {
             setNewTradeIds(new Set(added.map((x) => x.id)));
             window.setTimeout(() => setNewTradeIds(new Set()), 2500);
+            // Scrolled down reading history: don't yank the view. Keep the
+            // same rows in place and offer a "new trades" jump instead.
+            const wrap = tableWrapRef.current;
+            if (wrap && wrap.scrollTop > 40) {
+              setPendingNew((n) => n + added.length);
+              const keep = wrap.scrollTop;
+              const rowH = wrap.querySelector("tbody tr")?.getBoundingClientRect().height ?? 41;
+              requestAnimationFrame(() => { wrap.scrollTop = keep + added.length * rowH; });
+            }
           }
           return [...added, ...prev].sort((a, b) => b.id - a.id).slice(0, Math.max(prev.length, 30));
         });
@@ -367,6 +378,15 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
     { id: "fees" as const, label: "Fee activity" }
   ];
 
+  const loadMoreBtn = !loading && !failed &&
+    ((tab === "trades" && trades.length >= 30) ||
+      (tab === "holders" && holders.length >= 50 && (holderMeta.count ?? 0) > holders.length) ||
+      (tab === "fees" && fees.length >= 30)) ? (
+      <button className="detail-load-more" onClick={loadMore} disabled={moreLoading}>
+        {moreLoading ? "Loading…" : "Load more"}
+      </button>
+    ) : null;
+
   return (
     <div className="detail-activity-card">
       <div className="detail-activity-tabs" role="tablist" aria-label="Token activity">
@@ -393,7 +413,7 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
         trades.length === 0 ? (
           <div className="detail-activity-empty">No trades yet for this token.</div>
         ) : (
-          <div className="detail-table-wrap">
+          <div className="detail-table-wrap" ref={tableWrapRef} onScroll={(e) => { if (e.currentTarget.scrollTop < 40) setPendingNew(0); }}>
             <table className="detail-table">
               <thead><tr>
                 <th>Side</th><th>{quoteSymbol}</th><th>Dollars</th><th>{tokenSymbol}</th>
@@ -425,13 +445,14 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
                 })}
               </tbody>
             </table>
+            {loadMoreBtn}
           </div>
         )
       ) : tab === "holders" ? (
         holders.length === 0 ? (
           <div className="detail-activity-empty">No holder data yet for this token.</div>
         ) : (
-          <div className="detail-table-wrap">
+          <div className="detail-table-wrap" ref={tableWrapRef} onScroll={(e) => { if (e.currentTarget.scrollTop < 40) setPendingNew(0); }}>
             <table className="detail-table">
               <thead><tr><th>#</th><th>Holder</th><th>Balance</th><th>% supply</th></tr></thead>
               <tbody>
@@ -448,6 +469,7 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
                 ))}
               </tbody>
             </table>
+            {loadMoreBtn}
           </div>
         )
       ) : fees.length === 0 ? (
@@ -456,7 +478,7 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
           holder-fee tokens show each distribution here as it happens.
         </div>
       ) : (
-        <div className="detail-table-wrap">
+        <div className="detail-table-wrap" ref={tableWrapRef} onScroll={(e) => { if (e.currentTarget.scrollTop < 40) setPendingNew(0); }}>
           <table className="detail-table">
             <thead><tr><th>Event</th><th>Amount</th><th>Recipient</th><th>When</th></tr></thead>
             <tbody>
@@ -478,17 +500,21 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
               ))}
             </tbody>
           </table>
+          {loadMoreBtn}
         </div>
       )}
 
-      {!loading && !failed &&
-        ((tab === "trades" && trades.length >= 30) ||
-          (tab === "holders" && holders.length >= 50 && (holderMeta.count ?? 0) > holders.length) ||
-          (tab === "fees" && fees.length >= 30)) && (
-          <button className="detail-load-more" onClick={loadMore} disabled={moreLoading}>
-            {moreLoading ? "Loading…" : "Load more"}
-          </button>
-        )}
+      {tab === "trades" && pendingNew > 0 && (
+        <button
+          className="detail-new-trades"
+          onClick={() => {
+            tableWrapRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+            setPendingNew(0);
+          }}
+        >
+          ↑ {pendingNew} new trade{pendingNew === 1 ? "" : "s"}
+        </button>
+      )}
     </div>
   );
 }
