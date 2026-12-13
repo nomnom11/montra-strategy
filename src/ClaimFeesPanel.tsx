@@ -65,7 +65,7 @@ type FeeRow = {
   quoteSymbol: string;
   quoteAddress?: string;
   quoteDecimals: number;
-  kind: "creator" | "splitter" | "holders";
+  kind: "creator" | "wallet" | "splitter" | "holders";
   splitter?: string;
   shareBps: number; // 10000 = 100%
   claimable: bigint; // this wallet's share, in quote currency raw units
@@ -167,7 +167,7 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string): FeeRow 
     quoteDecimals: typeof quote.decimals === "number" ? quote.decimals : 18,
     totalClaimable: totalClaimable > 0n ? totalClaimable : 0n
   };
-  if (kind === "creator") {
+  if (kind === "creator" || kind === "wallet") {
     if (String(detail.recipient ?? "").toLowerCase() !== wallet.toLowerCase()) return null;
     return { ...base, kind, shareBps: 10000, claimable: base.totalClaimable };
   }
@@ -191,6 +191,31 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string): FeeRow 
     return { ...base, kind, shareBps: 0, claimable: 0n };
   }
   return null;
+}
+
+// Shared claim execution (Claim fees page + token detail Creator fees card):
+// silent simulation first — failure means no wallet prompt — then the wallet
+// confirms, and we wait for the receipt. Returns the tx hash.
+export async function executeFeeClaim(args: {
+  kind: string;
+  poolId: string;
+  splitter?: string;
+  walletAddress: string;
+  getProvider: Props["getProvider"];
+}): Promise<string> {
+  const provider = args.getProvider();
+  if (!provider) throw new Error("Wallet not found.");
+  const walletClient = createWalletClient({ chain: elysium, transport: custom(provider as never) });
+  const chainId = await walletClient.getChainId();
+  if (chainId !== 99901) throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
+  const call = args.kind === "splitter" && args.splitter
+    ? { address: args.splitter as Address, abi: splitterAbi, functionName: "distribute" as const, args: [] as const }
+    : { address: HOOK, abi: hookAbi, functionName: "claim" as const, args: [args.poolId as Hex, args.walletAddress as Address] as const };
+  await publicClient.simulateContract({ ...call, account: args.walletAddress as Address } as never);
+  const hash = await walletClient.writeContract({ ...call, account: args.walletAddress as Address } as never);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("The claim transaction failed on-chain.");
+  return hash;
 }
 
 export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, onSwap }: Props & { onSwap?: (target: SwapTarget) => void }) {
@@ -264,22 +289,11 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
     return [...map.entries()];
   }, [claimableRows]);
 
-  const claimOne = async (row: FeeRow): Promise<string> => {
-    const provider = getProvider();
-    if (!provider) throw new Error("Wallet not found.");
-    const walletClient = createWalletClient({ chain: elysium, transport: custom(provider as never) });
-    const chainId = await walletClient.getChainId();
-    if (chainId !== 99901) throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
-    const call = row.kind === "splitter" && row.splitter
-      ? { address: row.splitter as Address, abi: splitterAbi, functionName: "distribute" as const, args: [] as const }
-      : { address: HOOK, abi: hookAbi, functionName: "claim" as const, args: [row.poolId as Hex, walletAddress as Address] as const };
-    // Silent simulation first: failure = no wallet prompt.
-    await publicClient.simulateContract({ ...call, account: walletAddress as Address } as never);
-    const hash = await walletClient.writeContract({ ...call, account: walletAddress as Address } as never);
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error("The claim transaction failed on-chain.");
-    return hash;
-  };
+  const claimOne = (row: FeeRow): Promise<string> =>
+    executeFeeClaim({
+      kind: row.kind, poolId: row.poolId, splitter: row.splitter,
+      walletAddress, getProvider
+    });
 
   const handleClaim = async (row: FeeRow) => {
     if (!walletAddress) { onConnect(); return; }
