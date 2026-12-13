@@ -196,16 +196,16 @@ export async function runLaunchPreflight(
   }
 
   if (choice.shape !== menu.shapeId) {
-    throw new Error("Selected shape is no longer offered for this quote. Muat ulang konfigurasi.");
+    throw new Error("Selected shape is no longer offered for this quote. Reload the configuration.");
   }
 
   const tierIndex = tierIds.indexOf(choice.tier);
   if (tierIndex < 0 || BigInt(offeredTiers[tierIndex].totalFeePips) !== expectedConfig.totalFeePips) {
-    throw new Error("Selected fee tier is no longer offered for this quote. Muat ulang konfigurasi.");
+    throw new Error("Selected fee tier is no longer offered for this quote. Reload the configuration.");
   }
 
   if (choice.window === 0 ? !plain : !windowIds.includes(choice.window)) {
-    throw new Error("Selected anti-snipe window is no longer offered for this quote. Muat ulang konfigurasi.");
+    throw new Error("Selected anti-snipe window is no longer offered for this quote. Reload the configuration.");
   }
 
   const freshChoice: LaunchChoice = {
@@ -238,10 +238,10 @@ export async function runLaunchPreflight(
     ]);
 
     if (balance < params.firstBuyAmount) {
-      throw new Error("Saldo token quote tidak cukup untuk First Buy.");
+      throw new Error("Not enough quote token balance for the First Buy.");
     }
     if (allowance < params.firstBuyAmount) {
-      throw new Error("Allowance token quote belum cukup. Klik tombol Approve sesuai quote terpilih terlebih dahulu, lalu jalankan Preflight kembali.");
+      throw new Error("Quote token allowance is not enough yet. Click the Approve button for the selected quote first, then run Preflight again.");
     }
   }
 
