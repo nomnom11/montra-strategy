@@ -747,3 +747,43 @@ img { max-width: 100%; }
 .claim-status a { display: inline-flex; align-items: center; gap: 3px; }
 .claim-button { padding: 10px 16px; border-radius: 12px; }
 .claim-button:disabled { opacity: 0.45; cursor: default; transform: none; }
+
+/* Per-token Swap button + modal */
+.swap-card-button {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 800;
+  color: var(--mint-ink); background: linear-gradient(135deg, var(--mint-2), var(--mint-deep));
+  border: 0; transition: filter 0.15s ease, transform 0.15s ease;
+}
+.swap-card-button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.launch-card-actions { flex-wrap: wrap; }
+.swap-modal-overlay {
+  position: fixed; inset: 0; z-index: 200; overflow-y: auto;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 28px 14px 40px; background: rgba(2, 8, 6, 0.78);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.swap-modal { width: 100%; max-width: 620px; margin: auto 0; }
+.swap-modal-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  margin-bottom: 14px;
+}
+.swap-modal-head h3 { font-family: var(--font-display); font-size: 24px; margin-top: 4px; }
+.swap-modal-head h3 span { color: var(--mint-2); font-size: 17px; }
+.swap-modal-close {
+  flex: none; width: 38px; height: 38px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--border);
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.swap-modal-close:hover { border-color: var(--mint-deep); color: var(--mint-2); }
+.swap-modal .swap-card {
+  display: flex; flex-direction: column; gap: 14px;
+  border: 1px solid var(--border-strong); border-radius: 20px; padding: 24px;
+  background: linear-gradient(180deg, rgba(23,217,174,0.09), rgba(23,217,174,0.025)), var(--bg-2, #07120e);
+  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255,255,255,0.07);
+}
+@media (max-width: 560px) {
+  .swap-modal .swap-card { padding: 18px 14px; }
+  .swap-modal-overlay { padding: 16px 10px 28px; }
+}
