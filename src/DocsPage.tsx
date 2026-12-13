@@ -16,7 +16,7 @@ const SECTIONS = [
 export default function DocsPage() {
   return (
     <section className="docs-section">
-      <a className="detail-back" href="#explore"><ArrowLeft size={15} /> Back to Explore</a>
+      <a className="detail-back" href="#markets"><ArrowLeft size={15} /> Back to Markets</a>
       <div className="eyebrow">DOCUMENTATION</div>
       <h2 className="docs-title">Montra Strategy docs.</h2>
       <div className="docs-layout">
