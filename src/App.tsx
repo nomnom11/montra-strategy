@@ -477,15 +477,15 @@ function App() {
             <div className="eyebrow"><span className="eyebrow-dot" /> INDEPENDENT LAUNCHPAD ON ELYSIUM</div>
             <h1>Launch on Elysium.<br /><span>Pair with what matters.</span></h1>
             <p className="hero-description">
-              Create a token on Montra and pair it with HYPE, KNTQ, BLOB or tokenized
-              stocks. Live terms from the Montra book, a full simulation before you
+              Create a token on Montra and pair it with HYPE, BLOB, MONTRA, tokenized stocks,
+              crypto, composites or 54 quote assets in total. Live terms from the Montra book, a full simulation before you
               sign, and control at every stage.
             </p>
             <div className="quote-chips" aria-label="Supported quote assets">
               <span>HYPE</span><span>KNTQ</span><span className="hot">BLOB</span>
-              <span>LiquidV</span><span>UNSEEN</span><span>YTR</span><span>EACCAT</span>
-              <span>CHAMELEON</span><span>INT</span><span>NUM</span>
-              <span>wNVDAx</span><span>xyz:NVDA3L</span><span>EQTSLA</span><span>EQSPCX</span>
+              <span>MONTRA</span><span>USDC</span><span>UBTC</span>
+              <span>wNVDAx</span><span>EQTSLA</span><span>EQAAPL</span><span>EQMSFT</span>
+              <span>ELON</span><span className="hot">54 quote assets</span>
             </div>
             <div className="hero-actions">
               <button className="primary-button" onClick={openLaunch}>
@@ -520,7 +520,7 @@ function App() {
         <section className="stats-strip" aria-label="Platform details">
           <div><span className="stat-label">NETWORK</span><strong>Elysium</strong></div>
           <div><span className="stat-label">CHAIN ID</span><strong>99901</strong></div>
-          <div><span className="stat-label">QUOTE ASSETS</span><strong>14 pairs</strong></div>
+          <div><span className="stat-label">QUOTE ASSETS</span><strong>54 pairs</strong></div>
           <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
         </section>
 
