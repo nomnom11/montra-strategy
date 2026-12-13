@@ -31,7 +31,7 @@ type Props = {
 
 const short = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 const usd = (n?: number) =>
-  n === undefined || n === null
+  n === undefined || n === null || !Number.isFinite(n)
     ? "—"
     : n >= 1000
       ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
@@ -112,7 +112,16 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
           <button className="primary-button" onClick={onConnect}>Connect wallet</button>
         </div>
       ) : loading ? (
-        <p className="config-message">Loading your tokens from Montra…</p>
+        <div className="launches-grid" aria-label="Loading your tokens">
+          {[0, 1, 2].map((i) => (
+            <div className="skeleton-card" key={i}>
+              <span className="skeleton skeleton-avatar" />
+              <span className="skeleton skeleton-line wide" />
+              <span className="skeleton skeleton-line" />
+              <span className="skeleton skeleton-line short" />
+            </div>
+          ))}
+        </div>
       ) : error && total === 0 ? (
         <div className="launches-empty">
           <h3>Could not load your tokens.</h3>
@@ -154,7 +163,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
             <article className="launch-card" key={t.address}>
               <div className="launch-card-top">
                 <div className="launch-avatar">
-                  {t.imageUrl ? <img src={t.imageUrl} alt={t.symbol} /> : Array.from(t.symbol || "?")[0]}
+                  {t.imageUrl ? <img src={t.imageUrl} alt={t.symbol} loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : Array.from(t.symbol || "?")[0]}
                 </div>
                 <div className="launch-card-title">
                   <strong>{t.name || "Unnamed token"}</strong>
@@ -164,7 +173,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
               </div>
               <div className="launch-card-meta">
                 <span>Market cap <b>{usd(t.marketCapUsd)}</b></span>
-                <span>Holders <b>{t.holders ?? "—"}</b></span>
+                <span>Holders <b>{typeof t.holders === "number" && Number.isFinite(t.holders) ? t.holders.toLocaleString("en-US") : "—"}</b></span>
                 {t.launchedAt ? (
                   <span>{new Date(t.launchedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                 ) : null}
