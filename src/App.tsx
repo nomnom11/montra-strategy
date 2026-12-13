@@ -115,9 +115,9 @@ function App() {
   };
 
   const handleMetadataUpload = async () => {
-    if (!logoFile) { setUploadStatus("Pilih file logo terlebih dahulu."); return; }
-    if (!form.name.trim()) { setUploadStatus("Isi nama token terlebih dahulu."); return; }
-    if (!form.symbol.trim()) { setUploadStatus("Isi ticker terlebih dahulu."); return; }
+    if (!logoFile) { setUploadStatus("Choose a logo file first."); return; }
+    if (!form.name.trim()) { setUploadStatus("Enter the token name first."); return; }
+    if (!form.symbol.trim()) { setUploadStatus("Enter the ticker first."); return; }
     try {
       setIsUploading(true);
       setUploadStatus("Uploading logo and metadata...");
@@ -141,31 +141,31 @@ function App() {
 
   const handleApproveQuote = async () => {
     if (!walletAddress || !launchConfig) {
-      setApprovalStatus("Hubungkan wallet dan pilih konfigurasi terlebih dahulu.");
+      setApprovalStatus("Connect your wallet and pick a configuration first.");
       return;
     }
     if (launchConfig.quoteAddress.toLowerCase() === "0x0000000000000000000000000000000000000000") {
-      setApprovalStatus("Konfigurasi HYPE tidak memerlukan approval ERC20.");
+      setApprovalStatus("The HYPE configuration does not need an ERC20 approval.");
       return;
     }
     const firstBuyValue = firstBuyInput.trim() || "0";
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) {
-      setApprovalStatus("First Buy harus berupa angka non-negatif dengan maksimal 18 desimal.");
+      setApprovalStatus("First Buy must be a non-negative number with at most 18 decimals.");
       return;
     }
     const amount = await parseQuoteAmount(firstBuyValue, launchConfig.quoteAddress as Address);
     if (amount <= 0n) {
-      setApprovalStatus(`Isi First Buy ${launchConfig.quote} lebih besar dari 0 untuk melakukan approval.`);
+      setApprovalStatus(`Enter a First Buy greater than 0 ${launchConfig.quote} to run the approval.`);
       return;
     }
     const provider = getWalletProvider();
     if (!provider) {
-      setApprovalStatus("Wallet tidak ditemukan.");
+      setApprovalStatus("Wallet not found.");
       return;
     }
     try {
       setIsApproving(true);
-      setApprovalStatus(`Memeriksa saldo dan allowance ${launchConfig.quote}...`);
+      setApprovalStatus(`Checking balance and allowance for ${launchConfig.quote}...`);
       const expectedConfig = {
         baseSupply: launchConfig.baseSupply,
         totalFeePips: launchConfig.totalFeePips,
@@ -180,11 +180,11 @@ function App() {
       setPreparedLaunch(null);
       setPreflightStatus("");
       setApprovalStatus(result.alreadyApproved
-        ? `Allowance ${launchConfig.quote} sudah mencukupi. Silakan jalankan Preflight.`
-        : `Approval ${launchConfig.quote} berhasil. Silakan jalankan Preflight kembali. Transaction: ` + result.transactionHash);
+        ? `${launchConfig.quote} allowance is sufficient. You can run Preflight now.`
+        : `${launchConfig.quote} approval succeeded. Run Preflight again. Transaction: ` + result.transactionHash);
     } catch (error) {
       console.error("[APPROVAL ERROR]", error);
-      setApprovalStatus(error instanceof Error ? error.message : "Approval gagal.");
+      setApprovalStatus(error instanceof Error ? error.message : "Approval failed.");
     } finally {
       setIsApproving(false);
     }
@@ -192,21 +192,21 @@ function App() {
 
   const handlePreflight = async () => {
     console.log("[PREFLIGHT] Button clicked");
-    setPreflightStatus("Preflight dimulai...");
+    setPreflightStatus("Preflight started...");
     if (!walletAddress || !launchConfig || !metadataUri || !imageUri) {
-      setPreflightStatus("Lengkapi data token, konfigurasi, dan koneksi wallet terlebih dahulu.");
+      setPreflightStatus("Complete the token details, configuration, and wallet connection first.");
       return;
     }
 
     const provider = getWalletProvider();
     if (!provider) {
-      setPreflightStatus("Wallet tidak ditemukan.");
+      setPreflightStatus("Wallet not found.");
       return;
     }
 
     try {
       setIsPreflightRunning(true);
-      setPreflightStatus("Memeriksa jaringan dan konfigurasi Factory...");
+      setPreflightStatus("Checking the network and Factory configuration...");
       setPredictedToken("");
 
       const walletClient = createWalletClient({
@@ -221,7 +221,7 @@ function App() {
 
       const chainId = await walletClient.getChainId();
       if (chainId !== 99901) {
-        throw new Error("Wallet harus berada di jaringan Elysium (Chain ID 99901).");
+        throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
       }
 
       const zeroHash = ("0x" + "0".repeat(64)) as Hex;
@@ -231,7 +231,7 @@ function App() {
       ).join("")) as Hex;
 
       const firstBuyValue = firstBuyInput.trim() || "0";
-      if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) throw new Error("First Buy harus berupa angka non-negatif dengan maksimal 18 angka desimal.");
+      if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) throw new Error("First Buy must be a non-negative number with at most 18 decimal places.");
       const firstBuyAmount = await parseQuoteAmount(firstBuyValue, launchConfig.quoteAddress as Address);
 
       const params: LaunchParams = {
@@ -264,7 +264,7 @@ function App() {
         }
       };
 
-      setPreflightStatus("Menjalankan simulasi kontrak...");
+      setPreflightStatus("Running the contract simulation...");
       const expectedConfig = {
         baseSupply: launchConfig.baseSupply,
         totalFeePips: launchConfig.totalFeePips,
@@ -288,10 +288,10 @@ function App() {
       setPredictedToken(String(result.predictedToken));
       setEstimatedGas(result.estimatedGas.toString());
       setEstimatedGasCost(formatEther(result.estimatedGasCost));
-      setPreflightStatus("Simulasi berhasil. Tidak ada transaksi yang dikirim.");
+      setPreflightStatus("Simulation succeeded. No transaction was sent.");
     } catch (error) {
       console.error("[PREFLIGHT ERROR]", error);
-      setPreflightStatus(error instanceof Error ? error.message : "Preflight gagal.");
+      setPreflightStatus(error instanceof Error ? error.message : "Preflight failed.");
       setPredictedToken("");
       setEstimatedGas("");
       setEstimatedGasCost("");
@@ -303,17 +303,17 @@ function App() {
 
   const handleLaunch = async () => {
     if (!preparedLaunch || !walletAddress) {
-      setLaunchStatus("Jalankan Preflight dan hubungkan wallet terlebih dahulu.");
+      setLaunchStatus("Run Preflight and connect your wallet first.");
       return;
     }
     const provider = getWalletProvider();
     if (!provider) {
-      setLaunchStatus("Wallet tidak ditemukan.");
+      setLaunchStatus("Wallet not found.");
       return;
     }
     try {
       setIsLaunching(true);
-      setLaunchStatus("Memeriksa ulang Factory dan simulasi...");
+      setLaunchStatus("Re-checking the Factory and simulation...");
       const result = await executeLaunch(
         provider,
         walletAddress as Address,
@@ -337,10 +337,10 @@ function App() {
         try { window.localStorage.setItem("montra-strategy.launches.v1", JSON.stringify(next)); } catch { /* storage unavailable */ }
         return next;
       });
-      setLaunchStatus("Token berhasil diluncurkan dan event kontrak terverifikasi.");
+      setLaunchStatus("Token launched successfully and the contract event was verified.");
     } catch (error) {
       console.error("[LAUNCH ERROR]", error);
-      setLaunchStatus(error instanceof Error ? error.message : "Launch gagal.");
+      setLaunchStatus(error instanceof Error ? error.message : "Launch failed.");
     } finally {
       setIsLaunching(false);
     }
@@ -524,8 +524,8 @@ function App() {
                     <button className="secondary-button" type="button" onClick={handleMetadataUpload} disabled={isUploading}>
                       {isUploading ? "Uploading..." : "Upload logo & metadata"}
                     </button>
-                  <p className="upload-status">Status: {uploadStatus || "Belum ada proses upload"}</p>
-                  <p className="upload-status">Image URI: {imageUri ? "TERSEDIA" : "KOSONG"} · Metadata URI: {metadataUri ? "TERSEDIA" : "KOSONG"}</p>
+                  <p className="upload-status">Status: {uploadStatus || "No upload yet"}</p>
+                  <p className="upload-status">Image URI: {imageUri ? "READY" : "EMPTY"} · Metadata URI: {metadataUri ? "READY" : "EMPTY"}</p>
                 </div>
                 <div className="field-row">
                   <label>Website <span className="optional">Optional</span><input value={form.website} onChange={(e) => update("website", e.target.value)} placeholder="https://" /></label>
@@ -598,8 +598,8 @@ function App() {
             <div className="review-safety">
               <div>
                 <strong>Preflight requirements</strong>
-                <p>Wallet: {walletAddress ? "SIAP" : "BELUM TERHUBUNG"} · Konfigurasi: {launchConfig ? "SIAP" : "BELUM DIPILIH"}</p>
-                <p>Image URI: {imageUri ? "SIAP" : "BELUM DIUPLOAD"} · Metadata URI: {metadataUri ? "SIAP" : "BELUM DIUPLOAD"}</p>
+                <p>Wallet: {walletAddress ? "READY" : "NOT CONNECTED"} · Configuration: {launchConfig ? "READY" : "NOT SELECTED"}</p>
+                <p>Image URI: {imageUri ? "READY" : "NOT UPLOADED"} · Metadata URI: {metadataUri ? "READY" : "NOT UPLOADED"}</p>
               </div>
             </div>
 
@@ -607,9 +607,9 @@ function App() {
               <ShieldCheck size={20} />
               <div>
                 <strong>Token approval</strong>
-                <p>{approvalStatus || "Untuk First Buy, lakukan approval sesuai quote yang dipilih. HYPE tidak memerlukan approval ERC20."}</p>
+                <p>{approvalStatus || "For a First Buy, approve the selected quote asset. HYPE does not need an ERC20 approval."}</p>
                 <strong>Preflight simulation</strong>
-                <p>{preflightStatus || "Jalankan pemeriksaan read-only sebelum mempertimbangkan deployment."}</p>
+                <p>{preflightStatus || "Run the read-only check before considering deployment."}</p>
                 {predictedToken && <p className="review-address">Predicted token: {predictedToken}</p>}
                 {estimatedGas && <p>Estimated gas: {Number(estimatedGas).toLocaleString("en-US")}</p>}
                 {estimatedGasCost && <p>Estimated gas cost: {estimatedGasCost} HYPE</p>}
