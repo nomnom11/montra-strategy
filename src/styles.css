@@ -200,6 +200,31 @@ img { max-width: 100%; }
 .stats-strip strong { font-family: var(--font-display); font-size: 22px; font-weight: 700; }
 .status-text { color: var(--mint-2); }
 
+/* ---------- Global platform stats ---------- */
+.global-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; overflow: hidden;
+  background: var(--border); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+.global-stat {
+  background: rgba(7, 15, 12, 0.94); padding: 26px 24px 22px;
+  display: flex; flex-direction: column; gap: 4px; min-height: 132px;
+}
+.global-stat-label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.global-stat-value {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(34px, 3.6vw, 46px); font-weight: 500; line-height: 1.12;
+  letter-spacing: -0.01em; color: var(--text); font-variant-numeric: tabular-nums;
+}
+.global-stat-sub { font-size: 13px; color: var(--faint); }
+.global-stat-skeleton-label { height: 13px; width: 55%; margin-bottom: 10px; }
+.global-stat-skeleton-value { height: 42px; width: 75%; margin-bottom: 8px; }
+.global-stat-skeleton-sub { height: 13px; width: 45%; }
+@media (max-width: 900px) {
+  .global-stats { grid-template-columns: 1fr 1fr; }
+  .global-stat { padding: 20px 18px 16px; min-height: 116px; }
+}
+
 /* ---------- Sections ---------- */
 .section, .explore-section, .launches-section, .preview-section { padding: 80px 8px 8px; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 36px; margin-bottom: 34px; }
