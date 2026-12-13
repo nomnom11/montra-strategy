@@ -449,15 +449,15 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="#" aria-label="Montra Strategy home">
-          <img src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" style={{ width: 36, height: 36, objectFit: "contain" }} />
+          <img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" />
           <span>MONTRA <b>STRATEGY</b></span>
         </a>
         <nav className={mobileMenu ? "nav-links open" : "nav-links"}>
-          <a href="#explore">Explore</a>
-          <a href="#how-it-works">How it works</a>
-          <a href="#create-token" onClick={() => setShowForm(true)}>Create token</a>
-          <a href="#your-launches">Your launches</a>
-          <a href="#about">About</a>
+          <a href="#create-token" onClick={() => { setShowForm(true); setMobileMenu(false); }}>Create token</a>
+          <a href="#explore" onClick={() => setMobileMenu(false)}>Explore</a>
+          <a href="#your-launches" onClick={() => setMobileMenu(false)}>Your launches</a>
+          <a href="#how-it-works" onClick={() => setMobileMenu(false)}>How it works</a>
+          <a href="#about" onClick={() => setMobileMenu(false)}>About</a>
         </nav>
         <div className="nav-actions">
           <span className="network-pill"><i /> Elysium</span>
@@ -483,6 +483,8 @@ function App() {
             </p>
             <div className="quote-chips" aria-label="Supported quote assets">
               <span>HYPE</span><span>KNTQ</span><span className="hot">BLOB</span>
+              <span>LiquidV</span><span>UNSEEN</span><span>YTR</span><span>EACCAT</span>
+              <span>CHAMELEON</span><span>INT</span><span>NUM</span>
               <span>wNVDAx</span><span>xyz:NVDA3L</span><span>EQTSLA</span><span>EQSPCX</span>
             </div>
             <div className="hero-actions">
@@ -518,7 +520,7 @@ function App() {
         <section className="stats-strip" aria-label="Platform details">
           <div><span className="stat-label">NETWORK</span><strong>Elysium</strong></div>
           <div><span className="stat-label">CHAIN ID</span><strong>99901</strong></div>
-          <div><span className="stat-label">QUOTE ASSETS</span><strong>7 pairs</strong></div>
+          <div><span className="stat-label">QUOTE ASSETS</span><strong>14 pairs</strong></div>
           <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
         </section>
 
@@ -566,8 +568,6 @@ function App() {
               </div>
             ) : (
               <div className="studio-content">
-                <LaunchConfigPanel onSelectionChange={handleLaunchConfigSelection} />
-                <label>First Buy <span className="optional">Optional · {launchConfig?.quote ?? "HYPE"}</span><input type="number" min="0" step="any" value={firstBuyInput} onChange={(e) => { setFirstBuyInput(e.target.value); setPreparedLaunch(null); setApprovalStatus(""); setPreflightStatus(""); setTransactionHash(""); setLaunchedToken(""); setLaunchStatus(""); setLaunchPhase("idle"); }} placeholder="0" /><span className="optional">Initial buy uses the selected quote asset. Minimum token output: 0.</span></label>
                 <div className="field-row">
                   <label>Token name<input value={form.name} maxLength={32} onChange={(e) => update("name", e.target.value)} placeholder="e.g. Montra Labs" /></label>
                   <label>Symbol<input value={form.symbol} onChange={(e) => update("symbol", Array.from(e.target.value.replace(/[^0-9\p{L}\p{M}#/=\p{Emoji_Presentation}]/ug, "")).slice(0, 10).join(""))} placeholder="e.g. MLAB" /></label>
@@ -593,9 +593,21 @@ function App() {
                   <label>Website <span className="optional">Optional</span><input value={form.website} onChange={(e) => update("website", e.target.value)} placeholder="https://" /></label>
                   <label>X / Twitter <span className="optional">Optional</span><input value={form.twitter} onChange={(e) => update("twitter", e.target.value)} placeholder="@project" /></label>
                 </div>
+                <LaunchConfigPanel onSelectionChange={handleLaunchConfigSelection} />
+                <label>First Buy <span className="optional">Optional · paid in {launchConfig?.quote ?? "HYPE"}</span>
+                  <span className="input-with-suffix">
+                    <input type="number" min="0" step="any" value={firstBuyInput} onChange={(e) => { setFirstBuyInput(e.target.value); setPreparedLaunch(null); setApprovalStatus(""); setPreflightStatus(""); setTransactionHash(""); setLaunchedToken(""); setLaunchStatus(""); setLaunchPhase("idle"); }} placeholder="0" />
+                    <span className="input-suffix">{launchConfig?.quote ?? "HYPE"}</span>
+                  </span>
+                  <span className="optional">Your initial buy at launch, in the selected quote asset. Minimum token output: 0.</span>
+                </label>
                 {launchConfig && (
-                  <div className="launch-summary">
-                    Pair {launchConfig.quote} · Fee {launchConfig.fee} · Anti-snipe {launchConfig.windowLabel} · First buy {firstBuyInput.trim() || "0"} {launchConfig.quote} · 10% of creator fees to platform
+                  <div className="launch-summary" aria-label="Launch summary">
+                    <span className="summary-chip">Pair <b>{launchConfig.quote}</b></span>
+                    <span className="summary-chip">Fee <b>{launchConfig.fee}</b></span>
+                    <span className="summary-chip">Anti-snipe <b>{launchConfig.windowLabel}</b></span>
+                    <span className="summary-chip">First buy <b>{firstBuyInput.trim() || "0"} {launchConfig.quote}</b></span>
+                    <span className="summary-chip">Platform <b>10% of creator fees</b></span>
                   </div>
                 )}
                 {(launchStatus || approvalStatus || preflightStatus || launchedToken) && (
@@ -647,9 +659,21 @@ function App() {
       </main>
 
       <footer className="footer">
-        <a className="brand" href="#"><img src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" style={{ width: 36, height: 36, objectFit: "contain" }} /><span>MONTRA <b>STRATEGY</b></span></a>
-        <span>Independent builder project · Built on Elysium</span>
-        <a href="https://montramarkets.xyz/docs" target="_blank" rel="noreferrer">Montra documentation <ExternalLink size={13} /></a>
+        <div className="footer-brand">
+          <a className="brand" href="#"><img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /><span>MONTRA <b>STRATEGY</b></span></a>
+          <p>Independent builder project on Elysium. Not an official Montra product. Always simulate before you sign.</p>
+        </div>
+        <nav className="footer-links" aria-label="Footer">
+          <a href="#create-token" onClick={() => setShowForm(true)}>Create token</a>
+          <a href="#explore">Explore</a>
+          <a href="#your-launches">Your launches</a>
+          <a href="#how-it-works">How it works</a>
+        </nav>
+        <div className="footer-links">
+          <a href="https://montramarkets.xyz/docs" target="_blank" rel="noreferrer">Montra documentation <ExternalLink size={13} /></a>
+          <a href="https://montramarkets.xyz/docs/build" target="_blank" rel="noreferrer">Builder docs <ExternalLink size={13} /></a>
+          <span className="network-pill"><i /> Elysium · Chain ID 99901</span>
+        </div>
       </footer>
     </div>
   );
