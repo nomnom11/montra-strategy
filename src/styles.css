@@ -1155,9 +1155,7 @@ img { max-width: 100%; }
 }
 
 /* ---------- Creator fees card (token detail) ---------- */
-.detail-trade { display: flex; flex-direction: column; gap: 18px; max-height: calc(100vh - 120px); overflow-y: auto; scrollbar-width: none; }
-.detail-trade::-webkit-scrollbar { display: none; }
-@media (max-width: 1020px) { .detail-trade { max-height: none; overflow: visible; } }
+.detail-trade { display: flex; flex-direction: column; gap: 18px; max-height: none; overflow: visible; }
 .creator-fees-card {
   border: 1px solid var(--border); border-radius: 20px; padding: 22px;
   background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.012)), var(--bg-2);
