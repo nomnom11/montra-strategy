@@ -8,6 +8,8 @@ export type LocalLaunch = {
   name: string;
   symbol: string;
   quote: string;
+  creator?: string;
+  image?: string;
   at: number;
 };
 
@@ -27,7 +29,11 @@ type Props = {
   localLaunches: LocalLaunch[];
   refreshKey: string;
   onConnect: () => void;
+  onMigrateLaunch?: (token: string, creator: string) => void;
 };
+
+const imageSrc = (uri?: string) =>
+  !uri ? undefined : uri.startsWith("ipfs://") ? `https://ipfs.io/ipfs/${uri.slice(7)}` : uri;
 
 const short = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 const usd = (n?: number) =>
@@ -37,12 +43,13 @@ const usd = (n?: number) =>
       ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
       : `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
-export default function YourLaunches({ walletAddress, localLaunches, refreshKey, onConnect }: Props) {
+export default function YourLaunches({ walletAddress, localLaunches, refreshKey, onConnect, onMigrateLaunch }: Props) {
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const [resolvedCreators, setResolvedCreators] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!walletAddress) {
@@ -79,8 +86,45 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
     return () => { cancelled = true; };
   }, [walletAddress, refreshKey, reloadTick]);
 
+  // Old local records have no creator: resolve it from the Montra API once,
+  // persist it via onMigrateLaunch, and never show another wallet's tokens.
+  useEffect(() => {
+    if (!walletAddress) return;
+    const unknown = localLaunches.filter((l) => !l.creator && !(l.token.toLowerCase() in resolvedCreators));
+    if (!unknown.length) return;
+    let cancelled = false;
+    (async () => {
+      for (const l of unknown) {
+        try {
+          const res = await fetch(`https://api.montramarkets.xyz/api/tokens/${l.token.toLowerCase()}`);
+          const data = res.ok ? await res.json() : null;
+          const creator = typeof data?.creator === "string" ? data.creator : "";
+          if (cancelled) return;
+          setResolvedCreators((prev) => ({ ...prev, [l.token.toLowerCase()]: creator }));
+          if (creator) onMigrateLaunch?.(l.token, creator);
+        } catch {
+          if (!cancelled) setResolvedCreators((prev) => ({ ...prev, [l.token.toLowerCase()]: "" }));
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walletAddress, localLaunches]);
+
   const apiAddresses = new Set(tokens.map((t) => t.address.toLowerCase()));
-  const pending = localLaunches.filter((l) => !apiAddresses.has(l.token.toLowerCase()));
+  const mine = localLaunches.filter((l) => {
+    const creator = l.creator || resolvedCreators[l.token.toLowerCase()] || "";
+    return creator && walletAddress && creator.toLowerCase() === walletAddress.toLowerCase();
+  });
+  const pending = mine.filter((l) => !apiAddresses.has(l.token.toLowerCase()));
+
+  // While any launch is still INDEXING, re-check the API so the card flips
+  // to LIVE (logo/mcap/holders) as soon as Montra indexes it.
+  useEffect(() => {
+    if (!walletAddress || pending.length === 0) return;
+    const id = window.setInterval(() => setReloadTick((n) => n + 1), 20000);
+    return () => window.clearInterval(id);
+  }, [walletAddress, pending.length]);
   const total = tokens.length + pending.length;
 
   const copy = async (addr: string) => {
@@ -111,7 +155,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
           <p>Your deployed tokens are listed by creator wallet, straight from the Montra API.</p>
           <button className="primary-button" onClick={onConnect}>Connect wallet</button>
         </div>
-      ) : loading ? (
+      ) : loading && total === 0 ? (
         <div className="launches-grid" aria-label="Loading your tokens">
           {[0, 1, 2].map((i) => (
             <div className="skeleton-card" key={i}>
@@ -139,7 +183,9 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
           {pending.map((l) => (
             <article className="launch-card" key={l.token}>
               <div className="launch-card-top">
-                <div className="launch-avatar">{Array.from(l.symbol || "?")[0]}</div>
+                <div className="launch-avatar">
+                  {imageSrc(l.image) ? <img src={imageSrc(l.image)} alt={l.symbol} loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : Array.from(l.symbol || "?")[0]}
+                </div>
                 <div className="launch-card-title">
                   <strong>{l.name || "Unnamed token"}</strong>
                   <span>${l.symbol} · pair {l.quote}</span>
@@ -147,7 +193,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 <span className="launch-badge indexing">INDEXING</span>
               </div>
               <div className="launch-card-meta">
-                <span>Just launched from this site</span>
+                <span>Just launched from this site · waiting for Montra index</span>
               </div>
               <div className="launch-card-actions">
                 <button className="copy-ca" onClick={() => copy(l.token)}>
