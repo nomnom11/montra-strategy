@@ -18,7 +18,13 @@ const SUPPORTED_QUOTES: { address: string; symbol: string }[] = [
   { address: "0x8264c91CedFE6CC078116083d5a3e198c16B1898", symbol: "EQSPCX" },
   { address: "0x7559191F12413d122493Fe43dE6d0B4544C6579F", symbol: "EQTSLA" },
   { address: "0x547a2a9c5af6e4372ead794e80eaf3f42dbbaaac", symbol: "BLOB" },
-  { address: "0xd12609ddb1cd18280c7c14fb2cb5091cfea37f2d", symbol: "LiquidV" }
+  { address: "0xd12609ddb1cd18280c7c14fb2cb5091cfea37f2d", symbol: "LiquidV" },
+  { address: "0x6d1523348ad84210ee51d08676618ff5dd2b2819", symbol: "UNSEEN" },
+  { address: "0x5ebd8efb0ff0387702365ec0baccda20621f54eb", symbol: "YTR" },
+  { address: "0x32193afd14c53f12c45a4c04eca9f7ba98e3ec71", symbol: "EACCAT" },
+  { address: "0xd662d66ec991a3eae4ecbda34327264c53d4cf38", symbol: "CHAMELEON" },
+  { address: "0xAdC16e7276F7592F9D5D8c1F932727883cE42676", symbol: "INT" },
+  { address: "0xe9c952cd198ff412113a465d34ff2c233f6f4ca1", symbol: "NUM" }
 ];
 
 type Offer = {
