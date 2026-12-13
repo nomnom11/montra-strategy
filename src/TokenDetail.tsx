@@ -297,23 +297,39 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address]);
 
-  // Live trades: poll while the Trades tab is visible; tick re-renders
-  // relative times every 15s.
+  // Live trades: auto-poll every 6s while the Trades tab is visible, new
+  // rows prepend with a highlight; relative times tick every second.
+  // Pauses while the tab is hidden, resumes instantly on return.
+  const [newTradeIds, setNewTradeIds] = useState<Set<number>>(new Set());
   useEffect(() => {
     if (tab !== "trades") return;
-    const poll = window.setInterval(async () => {
-      if (document.hidden) return;
+    let inFlight = false;
+    const load = async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
       try {
         const fresh = await loadTrades();
         setTrades((prev) => {
           const seen = new Set(prev.map((x) => x.id));
-          const merged = [...fresh.filter((x) => !seen.has(x.id)), ...prev];
-          return merged.sort((a, b) => b.id - a.id).slice(0, Math.max(prev.length, 30));
+          const added = fresh.filter((x) => !seen.has(x.id));
+          if (added.length === 0) return prev;
+          if (prev.length > 0) {
+            setNewTradeIds(new Set(added.map((x) => x.id)));
+            window.setTimeout(() => setNewTradeIds(new Set()), 2500);
+          }
+          return [...added, ...prev].sort((a, b) => b.id - a.id).slice(0, Math.max(prev.length, 30));
         });
-      } catch { /* keep showing last data */ }
-    }, 20000);
-    const tick = window.setInterval(() => setTick((x) => x + 1), 15000);
-    return () => { window.clearInterval(poll); window.clearInterval(tick); };
+      } catch { /* keep showing last data */ } finally { inFlight = false; }
+    };
+    const poll = window.setInterval(load, 6000);
+    const tick = window.setInterval(() => { if (!document.hidden) setTick((x) => x + 1); }, 1000);
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, address]);
 
@@ -380,7 +396,7 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
                   const q = tokenAmount(t.quoteAmount, quoteDecimals);
                   const tok = tokenAmount(t.tokenAmount);
                   return (
-                    <tr key={t.id}>
+                    <tr key={t.id} className={newTradeIds.has(t.id) ? "is-new" : undefined}>
                       <td className={t.isBuy ? "detail-up" : "detail-down"}>{t.isBuy ? "Buy" : "Sell"}</td>
                       <td>{amountFmt(q)}</td>
                       <td>{q !== null && quoteUsd ? `$${(q * quoteUsd).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "—"}</td>
