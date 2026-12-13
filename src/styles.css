@@ -1153,3 +1153,31 @@ img { max-width: 100%; }
 @media (max-width: 560px) {
   .home-moving-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Creator fees card (token detail) ---------- */
+.detail-trade { display: flex; flex-direction: column; gap: 18px; max-height: calc(100vh - 120px); overflow-y: auto; scrollbar-width: none; }
+.detail-trade::-webkit-scrollbar { display: none; }
+@media (max-width: 1020px) { .detail-trade { max-height: none; overflow: visible; } }
+.creator-fees-card {
+  border: 1px solid var(--border); border-radius: 20px; padding: 22px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.012)), var(--bg-2);
+}
+.creator-fees-card h3 { font-size: 17px; margin: 0 0 8px; }
+.creator-fees-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 11px 0; border-top: 1px solid rgba(255,255,255,0.06); font-size: 13.5px;
+}
+.creator-fees-row:first-of-type { border-top: 0; }
+.creator-fees-row span { color: var(--muted); }
+.creator-fees-row.sub span { padding-left: 12px; font-size: 12.5px; }
+.creator-fees-row b { font-weight: 700; text-align: right; display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.creator-fees-row a { color: var(--text); font-family: var(--font-mono); font-size: 13px; }
+.creator-fees-row a:hover { color: var(--mint-2); text-decoration: underline; text-underline-offset: 3px; }
+.creator-fees-copy {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px;
+  border: 1px solid var(--border); background: rgba(0,0,0,0.3); color: var(--muted);
+}
+.creator-fees-copy:hover { color: var(--text); }
+.creator-fees-claim { width: 100%; margin-top: 14px; }
+.creator-fees-note { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 14px 0 0; }
+.creator-fees-note a { color: var(--mint-2); font-weight: 700; }
