@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
 import type { LaunchChoice } from "./LaunchPreflight";
+import { quoteLogo } from "./quoteLogos";
 
 // Montra switched launches to launchWith(params, choice) on 12 Dec 2026:
 // config rows are disabled, the quote is named in the choice and must be a
@@ -204,11 +205,15 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
   return (
     <div className="launch-config-panel">
       <div className="config-panel-heading">
-        <label htmlFor="montra-config">Launch configuration <span className="optional">Live from Montra</span></label>
-        <span className="config-live"><i /> READ ONLY</span>
+        <span className="config-panel-title">Pair &amp; terms <span className="optional">Live from Montra</span></span>
+        <span className="config-live"><i /> LIVE TERMS</span>
       </div>
       {loading ? (
-        <p className="config-message">Loading active configurations from Montra…</p>
+        <div className="skeleton-stack" aria-label="Loading launch terms">
+          <span className="skeleton skeleton-line wide" />
+          <span className="skeleton skeleton-block" />
+          <span className="skeleton skeleton-line" />
+        </div>
       ) : error ? (
         <p className="config-message config-error">{error}</p>
       ) : (
@@ -216,16 +221,21 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
           <div className="config-group">
             <span className="config-group-label">Quote asset</span>
             <div className="segmented wrap">
-              {quotes.map((symbol) => (
-                <button
-                  key={symbol}
-                  type="button"
-                  className={symbol === selectedQuote ? "segment active" : "segment"}
-                  onClick={() => setSelectedQuote(symbol)}
-                >
-                  {symbol}
-                </button>
-              ))}
+              {quotes.map((symbol) => {
+                const addr = SUPPORTED_QUOTES.find((q) => q.symbol === symbol)?.address;
+                const logo = quoteLogo(addr);
+                return (
+                  <button
+                    key={symbol}
+                    type="button"
+                    className={symbol === selectedQuote ? "segment active" : "segment"}
+                    onClick={() => setSelectedQuote(symbol)}
+                  >
+                    {logo ? <img className="segment-logo" src={logo} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}
+                    {symbol}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -293,7 +303,7 @@ export default function LaunchConfigPanel({ onSelectionChange }: Props) {
               <span><small>ANTI-SNIPE</small><b>{antiSnipe}</b></span>
             </div>
           )}
-          <p className="config-message">Configuration is read-only. No transaction will be sent.</p>
+          <p className="config-message">Terms are re-checked on-chain and simulated before your wallet is asked to confirm.</p>
         </>
       )}
     </div>
