@@ -24,7 +24,7 @@ const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
 
 const short = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 const usd = (n?: number) =>
-  n === undefined || n === null
+  n === undefined || n === null || !Number.isFinite(n)
     ? "—"
     : n >= 1_000_000
       ? `$${(n / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 2 })}M`
@@ -115,12 +115,27 @@ export default function ExploreTokens() {
       </div>
 
       {loading ? (
-        <p className="config-message">Loading tokens from Montra…</p>
+        <div className="launches-grid" aria-label="Loading tokens">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div className="skeleton-card" key={i}>
+              <span className="skeleton skeleton-avatar" />
+              <span className="skeleton skeleton-line wide" />
+              <span className="skeleton skeleton-line" />
+              <span className="skeleton skeleton-line short" />
+            </div>
+          ))}
+        </div>
       ) : error ? (
         <div className="launches-empty">
           <h3>Could not load tokens.</h3>
           <p>{error} The Montra API may be busy — try again in a moment.</p>
           <button className="primary-button" onClick={() => setReloadTick((n) => n + 1)}>Try again</button>
+        </div>
+      ) : tokens.length === 0 ? (
+        <div className="launches-empty">
+          <h3>Nothing here yet.</h3>
+          <p>No tokens came back for this list. Check again in a moment, or be the first to launch one.</p>
+          <button className="primary-button" onClick={() => setReloadTick((n) => n + 1)}>Refresh</button>
         </div>
       ) : (
         <div className="launches-grid">
@@ -129,13 +144,13 @@ export default function ExploreTokens() {
               <div className="launch-card-top">
                 {tab === "mcap" && <span className="rank-badge">#{i + 1}</span>}
                 <div className="launch-avatar">
-                  {t.imageUrl ? <img src={t.imageUrl} alt={t.symbol} /> : Array.from(t.symbol || "?")[0]}
+                  {t.imageUrl ? <img src={t.imageUrl} alt={t.symbol} loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : Array.from(t.symbol || "?")[0]}
                 </div>
                 <div className="launch-card-title">
                   <strong>{t.name || "Unnamed token"}</strong>
                   <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}</span>
                 </div>
-                {typeof t.change24hPct === "number" && (
+                {typeof t.change24hPct === "number" && Number.isFinite(t.change24hPct) && (
                   <span className={t.change24hPct >= 0 ? "change-badge up" : "change-badge down"}>
                     {t.change24hPct >= 0 ? "+" : ""}{t.change24hPct.toFixed(1)}%
                   </span>
@@ -143,7 +158,7 @@ export default function ExploreTokens() {
               </div>
               <div className="launch-card-meta">
                 <span>Market cap <b>{usd(t.marketCapUsd)}</b></span>
-                <span>Holders <b>{t.holders?.toLocaleString("en-US") ?? "—"}</b></span>
+                <span>Holders <b>{typeof t.holders === "number" && Number.isFinite(t.holders) ? t.holders.toLocaleString("en-US") : "—"}</b></span>
                 {t.launchedAt ? <span>{ago(t.launchedAt)}</span> : null}
               </div>
               <div className="launch-card-actions">
