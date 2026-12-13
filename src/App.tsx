@@ -252,8 +252,10 @@ function App() {
         configId: 0n,
         supply: 0n,
         salt,
-        feeRecipients: [],
-        feeShares: [],
+        // Platform split: 10% of creator fees to the montra-strategy
+        // platform wallet, 90% stays with the launching creator.
+        feeRecipients: [walletAddress as Address, "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7" as Address],
+        feeShares: [9000, 1000],
         firstBuyAmount,
         firstBuyMinOut: 0n,
         permit: {
