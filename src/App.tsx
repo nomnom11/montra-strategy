@@ -4,6 +4,7 @@ import YourLaunches, { type LocalLaunch } from "./YourLaunches";
 import ExploreTokens from "./ExploreTokens";
 import SwapPanel, { type SwapTarget } from "./SwapPanel";
 import ClaimFeesPanel from "./ClaimFeesPanel";
+import TokenDetail from "./TokenDetail";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
 import { createWalletClient, custom, defineChain, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
@@ -78,6 +79,18 @@ function App() {
   const uploadSeq = useRef(0);
   const [walletAddress, setWalletAddress] = useState("");
   const [swapTarget, setSwapTarget] = useState<SwapTarget | null>(null);
+  const [tokenRoute, setTokenRoute] = useState<string | null>(() => {
+    const m = window.location.hash.match(/^#token\/(0x[0-9a-fA-F]{40})$/);
+    return m ? m[1] : null;
+  });
+  useEffect(() => {
+    const onHash = () => {
+      const m = window.location.hash.match(/^#token\/(0x[0-9a-fA-F]{40})$/);
+      setTokenRoute(m ? m[1] : null);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   // Per-token swap modal: Escape closes, body scroll locks while open so the
   // list underneath keeps its scroll position.
@@ -569,6 +582,16 @@ function App() {
         </div>
       </header>
 
+      {tokenRoute ? (
+        <main>
+          <TokenDetail
+            address={tokenRoute}
+            walletAddress={walletAddress}
+            onConnect={connectWallet}
+            getProvider={getWalletProvider}
+          />
+        </main>
+      ) : (
       <main>
         <section className="hero">
           <div className="hero-copy">
@@ -767,6 +790,7 @@ function App() {
           <a href="https://montramarkets.xyz/docs/build" target="_blank" rel="noreferrer" className="round-link" aria-label="Read Montra builder docs"><ArrowUpRight size={20} /></a>
         </section>
       </main>
+      )}
 
       <footer className="footer">
         <div className="footer-brand">
