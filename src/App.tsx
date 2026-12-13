@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel";
 import YourLaunches, { type LocalLaunch } from "./YourLaunches";
 import ExploreTokens from "./ExploreTokens";
-import { uploadTokenMetadata } from "./metadata";
+import { uploadLogoImage, uploadMetadataJson } from "./metadata";
 import { createWalletClient, custom, defineChain, formatEther, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExecution";
@@ -58,8 +58,11 @@ function App() {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [imageUri, setImageUri] = useState("");
   const [metadataUri, setMetadataUri] = useState("");
-  const [uploadStatus, setUploadStatus] = useState("");
-  const [isUploading, setIsUploading] = useState(false);
+  const [uploadState, setUploadState] = useState<"idle" | "uploading" | "ready" | "error">("idle");
+  const [uploadError, setUploadError] = useState("");
+  const [uploadedKey, setUploadedKey] = useState("");
+  const [retryNonce, setRetryNonce] = useState(0);
+  const uploadSeq = useRef(0);
   const [walletAddress, setWalletAddress] = useState("");
   const [walletStatus, setWalletStatus] = useState("Not connected");
   const [launchConfig, setLaunchConfig] = useState<LaunchConfigSummary | null>(null);
@@ -94,50 +97,112 @@ function App() {
     setApprovalStatus("");
   }, []);
 
+  const isUploading = uploadState === "uploading";
+  const metadataKey = useMemo(
+    () =>
+      JSON.stringify({
+        name: form.name.trim(),
+        symbol: form.symbol.trim(),
+        description: form.description.trim(),
+        website: form.website.trim(),
+        twitter: form.twitter.trim(),
+        image: imageUri
+      }),
+    [form, imageUri]
+  );
+  const metadataReady =
+    Boolean(metadataUri) && uploadedKey === metadataKey && !isUploading;
+
   const canPreview = useMemo(
     () =>
       form.name.trim().length > 0 &&
       form.symbol.trim().length > 0 &&
       Boolean(logoFile) &&
       Boolean(imageUri) &&
-      Boolean(metadataUri) &&
-      !isUploading,
-    [form.name, form.symbol, logoFile, imageUri, metadataUri, isUploading]
+      metadataReady,
+    [form.name, form.symbol, logoFile, imageUri, metadataReady]
   );
 
   const update = (key: keyof TokenForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
-    setMetadataUri("");
-    setUploadStatus("");
     setPreflightStatus("");
     setPredictedToken("");
     setPreparedLaunch(null);
   };
 
-  const handleMetadataUpload = async () => {
-    if (!logoFile) { setUploadStatus("Choose a logo file first."); return; }
-    if (!form.name.trim()) { setUploadStatus("Enter the token name first."); return; }
-    if (!form.symbol.trim()) { setUploadStatus("Enter the ticker first."); return; }
+  // Logo uploads automatically the moment a file is chosen — no extra button.
+  const handleLogoSelect = async (file: File | null) => {
+    const seq = ++uploadSeq.current;
+    setLogoFile(file);
+    setLogoName(file?.name ?? "");
+    setLogoPreview(file ? URL.createObjectURL(file) : "");
+    setImageUri("");
+    setMetadataUri("");
+    setUploadedKey("");
+    setUploadError("");
+    if (!file) {
+      setUploadState("idle");
+      return;
+    }
+    setUploadState("uploading");
     try {
-      setIsUploading(true);
-      setUploadStatus("Uploading logo and metadata...");
-      const result = await uploadTokenMetadata({
-        file: logoFile,
-        name: form.name.trim(),
-        symbol: form.symbol.trim(),
-        description: form.description.trim(),
-        website: form.website.trim(),
-        twitter: form.twitter.trim()
-      });
-      setImageUri(result.imageUri);
-      setMetadataUri(result.metadataUri);
-      setUploadStatus("Upload successful. Metadata is ready.");
+      const uri = await uploadLogoImage(file);
+      if (uploadSeq.current !== seq) return;
+      setImageUri(uri);
+      // Metadata follows automatically via the effect below once
+      // name + symbol are present; until then the logo is simply ready.
+      setUploadState("ready");
     } catch (error) {
-      setUploadStatus(error instanceof Error ? error.message : "Upload failed.");
-    } finally {
-      setIsUploading(false);
+      if (uploadSeq.current !== seq) return;
+      setUploadState("error");
+      setUploadError(error instanceof Error ? error.message : "Logo upload failed.");
     }
   };
+
+  const retryUpload = () => {
+    if (!imageUri && logoFile) {
+      void handleLogoSelect(logoFile);
+    } else {
+      setUploadedKey("");
+      setUploadError("");
+      setUploadState("idle");
+      setRetryNonce((n) => n + 1);
+    }
+  };
+
+  // Metadata uploads automatically (debounced) whenever the logo and the
+  // token fields are ready, and re-uploads if any of them change.
+  useEffect(() => {
+    if (!imageUri || !form.name.trim() || !form.symbol.trim()) return;
+    if (uploadedKey === metadataKey && metadataUri) return;
+    const seq = ++uploadSeq.current;
+    const timer = window.setTimeout(async () => {
+      setUploadState("uploading");
+      setUploadError("");
+      try {
+        const uri = await uploadMetadataJson(
+          {
+            name: form.name.trim(),
+            symbol: form.symbol.trim(),
+            description: form.description.trim(),
+            website: form.website.trim(),
+            twitter: form.twitter.trim()
+          },
+          imageUri
+        );
+        if (uploadSeq.current !== seq) return;
+        setMetadataUri(uri);
+        setUploadedKey(metadataKey);
+        setUploadState("ready");
+      } catch (error) {
+        if (uploadSeq.current !== seq) return;
+        setUploadState("error");
+        setUploadError(error instanceof Error ? error.message : "Metadata upload failed.");
+      }
+    }, 700);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metadataKey, imageUri, uploadedKey, retryNonce]);
 
   const handleApproveQuote = async () => {
     if (!walletAddress || !launchConfig) {
@@ -510,32 +575,29 @@ function App() {
                   <label>Symbol<input value={form.symbol} onChange={(e) => update("symbol", Array.from(e.target.value.replace(/[^0-9\p{L}\p{M}#/=\p{Emoji_Presentation}]/ug, "")).slice(0, 10).join(""))} placeholder="e.g. MLAB" /></label>
                 </div>
                 <label>Project description<textarea value={form.description} maxLength={240} onChange={(e) => update("description", e.target.value)} placeholder="What is your project about?" rows={3} /></label>
-                <label>Logo file <span className="optional">PNG, JPG, WebP or GIF</span>
-                  <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => {
-                    const file = e.target.files?.[0] ?? null;
-                    setLogoFile(file);
-                    setLogoName(file?.name ?? "");
-                    setLogoPreview(file ? URL.createObjectURL(file) : "");
-                    setImageUri("");
-                    setMetadataUri("");
-                    setUploadStatus("");
-                  }} />
+                <label>Logo <span className="optional">PNG, JPG, WebP or GIF · uploads automatically</span>
+                  <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { void handleLogoSelect(e.target.files?.[0] ?? null); }} />
                 </label>
-                {logoName && <span className="file-name"><Check size={13} /> {logoName}</span>}
-                <div className="upload-actions">
-                    <button className="secondary-button" type="button" onClick={handleMetadataUpload} disabled={isUploading}>
-                      {isUploading ? "Uploading..." : "Upload logo & metadata"}
-                    </button>
-                  <p className="upload-status">Status: {uploadStatus || "No upload yet"}</p>
-                  <p className="upload-status">Image URI: {imageUri ? "READY" : "EMPTY"} · Metadata URI: {metadataUri ? "READY" : "EMPTY"}</p>
-                </div>
+                {logoFile && (
+                  <div className="logo-status">
+                    {logoPreview && <img className="logo-thumb" src={logoPreview} alt="Token logo" />}
+                    <span className="file-name">{logoName}</span>
+                    {isUploading && <span className="upload-note">Uploading…</span>}
+                    {!isUploading && uploadState === "ready" && imageUri && (
+                      <span className="upload-note ready"><Check size={13} /> {metadataReady ? "Logo & metadata ready" : "Logo ready"}</span>
+                    )}
+                    {uploadState === "error" && (
+                      <span className="upload-note error">{uploadError} <button className="retry-button" type="button" onClick={retryUpload}>Retry</button></span>
+                    )}
+                  </div>
+                )}
                 <div className="field-row">
                   <label>Website <span className="optional">Optional</span><input value={form.website} onChange={(e) => update("website", e.target.value)} placeholder="https://" /></label>
                   <label>X / Twitter <span className="optional">Optional</span><input value={form.twitter} onChange={(e) => update("twitter", e.target.value)} placeholder="@project" /></label>
                 </div>
                 <div className="form-actions">
-                  <button className="secondary-button" onClick={() => { setForm(initialForm); setLogoName(""); setLogoPreview(""); setLogoFile(null); setImageUri(""); setMetadataUri(""); setUploadStatus(""); setShowReview(false); const fileInput=document.querySelector<HTMLInputElement>(".file-input"); if(fileInput) fileInput.value=""; }}>Clear form</button>
-                  <button className="primary-button" disabled={!canPreview || !launchConfig} onClick={() => { setShowReview(true); window.setTimeout(() => document.getElementById("launch-review")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>Review launch <ArrowRight size={16} /></button>
+                  <button className="secondary-button" onClick={() => { uploadSeq.current++; setForm(initialForm); setLogoName(""); setLogoPreview(""); setLogoFile(null); setImageUri(""); setMetadataUri(""); setUploadedKey(""); setUploadState("idle"); setUploadError(""); setShowReview(false); const fileInput=document.querySelector<HTMLInputElement>(".file-input"); if(fileInput) fileInput.value=""; }}>Clear form</button>
+                  <button className="primary-button" disabled={!canPreview || !launchConfig} onClick={() => { setShowReview(true); window.setTimeout(() => document.getElementById("launch-review")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>{isUploading ? "Uploading logo…" : "Review launch"} <ArrowRight size={16} /></button>
                 </div>
               </div>
             )}
@@ -570,9 +632,7 @@ function App() {
                 <div className="review-divider" />
                 <div className="review-line"><span>Website</span><b>{form.website || "Not provided"}</b></div>
                 <div className="review-line"><span>X / Twitter</span><b>{form.twitter || "Not provided"}</b></div>
-                <div className="review-line"><span>Logo</span><b>{logoName || "No logo uploaded"}</b></div>
-                <div className="review-line"><span>Image URI</span><b>{imageUri ? "Uploaded" : "Not uploaded"}</b></div>
-                <div className="review-line"><span>Metadata URI</span><b>{metadataUri ? "Ready" : "Not uploaded"}</b></div>
+                <div className="review-line"><span>Logo &amp; metadata</span><b>{metadataReady ? "✓ Ready" : "Not ready"}</b></div>
               </article>
 
               <article className="review-card">
@@ -600,8 +660,7 @@ function App() {
             <div className="review-safety">
               <div>
                 <strong>Preflight requirements</strong>
-                <p>Wallet: {walletAddress ? "READY" : "NOT CONNECTED"} · Configuration: {launchConfig ? "READY" : "NOT SELECTED"}</p>
-                <p>Image URI: {imageUri ? "READY" : "NOT UPLOADED"} · Metadata URI: {metadataUri ? "READY" : "NOT UPLOADED"}</p>
+                <p>Wallet: {walletAddress ? "Connected" : "Not connected"} · Configuration: {launchConfig ? "Selected" : "Not selected"} · Logo &amp; metadata: {metadataReady ? "Ready" : "Not ready"}</p>
               </div>
             </div>
 
