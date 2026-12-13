@@ -3,7 +3,7 @@ import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel
 import YourLaunches, { type LocalLaunch } from "./YourLaunches";
 import ExploreTokens from "./ExploreTokens";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
-import { createWalletClient, custom, defineChain, formatEther, type Address, type Hex } from "viem";
+import { createWalletClient, custom, defineChain, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExecution";
 
@@ -67,16 +67,10 @@ function App() {
   const [walletStatus, setWalletStatus] = useState("Not connected");
   const [launchConfig, setLaunchConfig] = useState<LaunchConfigSummary | null>(null);
   const [firstBuyInput, setFirstBuyInput] = useState("0");
-  const [showReview, setShowReview] = useState(false);
-  const [isPreflightRunning, setIsPreflightRunning] = useState(false);
-  const [isApproving, setIsApproving] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState("");
   const [preflightStatus, setPreflightStatus] = useState("");
-  const [predictedToken, setPredictedToken] = useState("");
-  const [estimatedGas, setEstimatedGas] = useState("");
-  const [estimatedGasCost, setEstimatedGasCost] = useState("");
-  const [preparedLaunch, setPreparedLaunch] = useState<{ params: LaunchParams; factoryAddress: Address; expectedConfig: { baseSupply: bigint; totalFeePips: bigint; quoteAddress: Address }; choice: LaunchChoice } | null>(null);
-  const [isLaunching, setIsLaunching] = useState(false);
+  const [, setPreparedLaunch] = useState<{ params: LaunchParams; factoryAddress: Address; expectedConfig: { baseSupply: bigint; totalFeePips: bigint; quoteAddress: Address }; choice: LaunchChoice } | null>(null);
+  const [launchPhase, setLaunchPhase] = useState<"idle" | "approving" | "simulating" | "confirming" | "done" | "error">("idle");
   const [launchStatus, setLaunchStatus] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
   const [launchedToken, setLaunchedToken] = useState("");
@@ -92,9 +86,10 @@ function App() {
   const handleLaunchConfigSelection = useCallback((config: LaunchConfigSummary | null) => {
     setLaunchConfig(config);
     setPreflightStatus("");
-    setPredictedToken("");
     setPreparedLaunch(null);
     setApprovalStatus("");
+    setLaunchPhase("idle");
+    setLaunchStatus("");
   }, []);
 
   const isUploading = uploadState === "uploading";
@@ -126,8 +121,9 @@ function App() {
   const update = (key: keyof TokenForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
     setPreflightStatus("");
-    setPredictedToken("");
     setPreparedLaunch(null);
+    setLaunchPhase("idle");
+    setLaunchStatus("");
   };
 
   // Logo uploads automatically the moment a file is chosen — no extra button.
@@ -204,198 +200,182 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metadataKey, imageUri, uploadedKey, retryNonce]);
 
-  const handleApproveQuote = async () => {
+  // Direct launch: one click runs simulation -> (quote approval if needed)
+  // -> wallet confirmation -> broadcast. No review step.
+  const approveQuoteIfNeeded = async () => {
     if (!walletAddress || !launchConfig) {
-      setApprovalStatus("Connect your wallet and pick a configuration first.");
-      return;
+      throw new Error("Connect your wallet and pick a configuration first.");
     }
     if (launchConfig.quoteAddress.toLowerCase() === "0x0000000000000000000000000000000000000000") {
-      setApprovalStatus("The HYPE configuration does not need an ERC20 approval.");
-      return;
+      return; // HYPE needs no ERC20 approval.
     }
     const firstBuyValue = firstBuyInput.trim() || "0";
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) {
-      setApprovalStatus("First Buy must be a non-negative number with at most 18 decimals.");
-      return;
+      throw new Error("First Buy must be a non-negative number with at most 18 decimals.");
     }
     const amount = await parseQuoteAmount(firstBuyValue, launchConfig.quoteAddress as Address);
-    if (amount <= 0n) {
-      setApprovalStatus(`Enter a First Buy greater than 0 ${launchConfig.quote} to run the approval.`);
-      return;
-    }
+    if (amount <= 0n) return;
     const provider = getWalletProvider();
-    if (!provider) {
-      setApprovalStatus("Wallet not found.");
-      return;
-    }
-    try {
-      setIsApproving(true);
-      setApprovalStatus(`Checking balance and allowance for ${launchConfig.quote}...`);
-      const expectedConfig = {
+    if (!provider) throw new Error("Wallet not found.");
+    setLaunchPhase("approving");
+    setApprovalStatus(`Approve ${launchConfig.quote} in your wallet…`);
+    const result = await approveQuoteToken(
+      provider,
+      walletAddress as Address,
+      amount,
+      {
         baseSupply: launchConfig.baseSupply,
         totalFeePips: launchConfig.totalFeePips,
         quoteAddress: launchConfig.quoteAddress as Address
-      };
-      const result = await approveQuoteToken(
-        provider,
-        walletAddress as Address,
-        amount,
-        expectedConfig
-      );
-      setPreparedLaunch(null);
-      setPreflightStatus("");
-      setApprovalStatus(result.alreadyApproved
-        ? `${launchConfig.quote} allowance is sufficient. You can run Preflight now.`
-        : `${launchConfig.quote} approval succeeded. Run Preflight again. Transaction: ` + result.transactionHash);
-    } catch (error) {
-      console.error("[APPROVAL ERROR]", error);
-      setApprovalStatus(error instanceof Error ? error.message : "Approval failed.");
-    } finally {
-      setIsApproving(false);
-    }
-  };
-
-  const handlePreflight = async () => {
-    console.log("[PREFLIGHT] Button clicked");
-    setPreflightStatus("Preflight started...");
-    if (!walletAddress || !launchConfig || !metadataUri || !imageUri) {
-      setPreflightStatus("Complete the token details, configuration, and wallet connection first.");
-      return;
-    }
-
-    const provider = getWalletProvider();
-    if (!provider) {
-      setPreflightStatus("Wallet not found.");
-      return;
-    }
-
-    try {
-      setIsPreflightRunning(true);
-      setPreflightStatus("Checking the network and Factory configuration...");
-      setPredictedToken("");
-
-      const walletClient = createWalletClient({
-        chain: defineChain({
-          id: 99901,
-          name: "Elysium",
-          nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
-          rpcUrls: { default: { http: ["https://rpc.montramarkets.xyz"] } }
-        }),
-        transport: custom(provider as any)
-      });
-
-      const chainId = await walletClient.getChainId();
-      if (chainId !== 99901) {
-        throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
       }
-
-      const zeroHash = ("0x" + "0".repeat(64)) as Hex;
-      const salt = ("0x" + Array.from(
-        crypto.getRandomValues(new Uint8Array(32)),
-        (byte) => byte.toString(16).padStart(2, "0")
-      ).join("")) as Hex;
-
-      const firstBuyValue = firstBuyInput.trim() || "0";
-      if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) throw new Error("First Buy must be a non-negative number with at most 18 decimal places.");
-      const firstBuyAmount = await parseQuoteAmount(firstBuyValue, launchConfig.quoteAddress as Address);
-
-      const params: LaunchParams = {
-        name: form.name.trim(),
-        symbol: form.symbol.trim(),
-        metadataURI: metadataUri,
-        profile: {
-          logo: imageUri,
-          description: form.description.trim(),
-          socials: {
-            telegram: "",
-            twitter: form.twitter.trim(),
-            discord: "",
-            website: form.website.trim(),
-            extra: ""
-          }
-        },
-        configId: 0n,
-        supply: 0n,
-        salt,
-        // Platform split: 10% of creator fees to the montra-strategy
-        // platform wallet, 90% stays with the launching creator.
-        feeRecipients: [walletAddress as Address, "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7" as Address],
-        feeShares: [9000, 1000],
-        firstBuyAmount,
-        firstBuyMinOut: 0n,
-        permit: {
-          deadline: 0n,
-          v: 0,
-          r: zeroHash,
-          s: zeroHash
-        }
-      };
-
-      setPreflightStatus("Running the contract simulation...");
-      const expectedConfig = {
-        baseSupply: launchConfig.baseSupply,
-        totalFeePips: launchConfig.totalFeePips,
-        quoteAddress: launchConfig.quoteAddress as Address
-      };
-      const result = await runLaunchPreflight(
-        walletAddress as Address,
-        params,
-        expectedConfig,
-        launchConfig.choice
-      );
-      setPreparedLaunch({
-        params,
-        factoryAddress: result.factoryAddress,
-        expectedConfig,
-        choice: result.choice
-      });
-      setTransactionHash("");
-      setLaunchedToken("");
-
-      setPredictedToken(String(result.predictedToken));
-      setEstimatedGas(result.estimatedGas.toString());
-      setEstimatedGasCost(formatEther(result.estimatedGasCost));
-      setPreflightStatus("Simulation succeeded. No transaction was sent.");
-    } catch (error) {
-      console.error("[PREFLIGHT ERROR]", error);
-      setPreflightStatus(error instanceof Error ? error.message : "Preflight failed.");
-      setPredictedToken("");
-      setEstimatedGas("");
-      setEstimatedGasCost("");
-      setPreparedLaunch(null);
-    } finally {
-      setIsPreflightRunning(false);
-    }
+    );
+    setApprovalStatus(result.alreadyApproved
+      ? `${launchConfig.quote} allowance is sufficient.`
+      : `${launchConfig.quote} approved. Transaction: ` + result.transactionHash);
   };
 
-  const handleLaunch = async () => {
-    if (!preparedLaunch || !walletAddress) {
-      setLaunchStatus("Run Preflight and connect your wallet first.");
+  const runPreflight = async () => {
+    if (!walletAddress || !launchConfig || !metadataUri || !imageUri) {
+      throw new Error("Complete the token details, configuration, and wallet connection first.");
+    }
+    const provider = getWalletProvider();
+    if (!provider) throw new Error("Wallet not found.");
+    setLaunchPhase("simulating");
+    setPreflightStatus("Simulating…");
+
+    const walletClient = createWalletClient({
+      chain: defineChain({
+        id: 99901,
+        name: "Elysium",
+        nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+        rpcUrls: { default: { http: ["https://rpc.montramarkets.xyz"] } }
+      }),
+      transport: custom(provider as any)
+    });
+
+    const chainId = await walletClient.getChainId();
+    if (chainId !== 99901) {
+      throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
+    }
+
+    const zeroHash = ("0x" + "0".repeat(64)) as Hex;
+    const salt = ("0x" + Array.from(
+      crypto.getRandomValues(new Uint8Array(32)),
+      (byte) => byte.toString(16).padStart(2, "0")
+    ).join("")) as Hex;
+
+    const firstBuyValue = firstBuyInput.trim() || "0";
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(firstBuyValue) || (firstBuyValue.includes(".") && firstBuyValue.split(".")[1].length > 18)) throw new Error("First Buy must be a non-negative number with at most 18 decimal places.");
+    const firstBuyAmount = await parseQuoteAmount(firstBuyValue, launchConfig.quoteAddress as Address);
+
+    const params: LaunchParams = {
+      name: form.name.trim(),
+      symbol: form.symbol.trim(),
+      metadataURI: metadataUri,
+      profile: {
+        logo: imageUri,
+        description: form.description.trim(),
+        socials: {
+          telegram: "",
+          twitter: form.twitter.trim(),
+          discord: "",
+          website: form.website.trim(),
+          extra: ""
+        }
+      },
+      configId: 0n,
+      supply: 0n,
+      salt,
+      // Platform split: 10% of creator fees to the montra-strategy
+      // platform wallet, 90% stays with the launching creator.
+      feeRecipients: [walletAddress as Address, "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7" as Address],
+      feeShares: [9000, 1000],
+      firstBuyAmount,
+      firstBuyMinOut: 0n,
+      permit: {
+        deadline: 0n,
+        v: 0,
+        r: zeroHash,
+        s: zeroHash
+      }
+    };
+
+    const expectedConfig = {
+      baseSupply: launchConfig.baseSupply,
+      totalFeePips: launchConfig.totalFeePips,
+      quoteAddress: launchConfig.quoteAddress as Address
+    };
+    const result = await runLaunchPreflight(
+      walletAddress as Address,
+      params,
+      expectedConfig,
+      launchConfig.choice
+    );
+    const prepared = {
+      params,
+      factoryAddress: result.factoryAddress,
+      expectedConfig,
+      choice: result.choice
+    };
+    setPreparedLaunch(prepared);
+    setPreflightStatus("");
+    return prepared;
+  };
+
+  const handleDirectLaunch = async () => {
+    if (!walletAddress) {
+      await connectWallet();
+      return;
+    }
+    if (!launchConfig || !metadataReady) {
+      setLaunchPhase("error");
+      setLaunchStatus("Complete the token details and wait for the logo & metadata upload first.");
       return;
     }
     const provider = getWalletProvider();
     if (!provider) {
+      setLaunchPhase("error");
       setLaunchStatus("Wallet not found.");
       return;
     }
+    setLaunchStatus("");
+    setApprovalStatus("");
+    setPreflightStatus("");
+    setTransactionHash("");
+    setLaunchedToken("");
     try {
-      setIsLaunching(true);
-      setLaunchStatus("Re-checking the Factory and simulation...");
+      // Simulate first: if it fails, no wallet prompt is shown. The only
+      // exception is an ERC20 First Buy that still needs allowance — then
+      // approve the exact amount and simulate again before launching.
+      let prepared;
+      try {
+        prepared = await runPreflight();
+      } catch (simError) {
+        const needsApproval =
+          launchConfig.quoteAddress.toLowerCase() !== "0x0000000000000000000000000000000000000000" &&
+          Number(firstBuyInput.trim() || "0") > 0;
+        if (!needsApproval) throw simError;
+        setPreflightStatus("Simulating…");
+        await approveQuoteIfNeeded();
+        prepared = await runPreflight();
+      }
+      setLaunchPhase("confirming");
+      setLaunchStatus("Confirm launch in your wallet…");
       const result = await executeLaunch(
         provider,
         walletAddress as Address,
-        preparedLaunch.params,
-        preparedLaunch.factoryAddress,
-        preparedLaunch.expectedConfig,
-        preparedLaunch.choice
+        prepared.params,
+        prepared.factoryAddress,
+        prepared.expectedConfig,
+        prepared.choice
       );
       setTransactionHash(result.transactionHash);
       setLaunchedToken(result.token);
       const record: LocalLaunch = {
         token: result.token,
         tx: result.transactionHash,
-        name: preparedLaunch.params.name,
-        symbol: preparedLaunch.params.symbol,
+        name: prepared.params.name,
+        symbol: prepared.params.symbol,
         quote: launchConfig?.quote ?? "HYPE",
         at: Date.now()
       };
@@ -404,14 +384,32 @@ function App() {
         try { window.localStorage.setItem("montra-strategy.launches.v1", JSON.stringify(next)); } catch { /* storage unavailable */ }
         return next;
       });
+      setLaunchPhase("done");
       setLaunchStatus("Token launched successfully and the contract event was verified.");
     } catch (error) {
       console.error("[LAUNCH ERROR]", error);
+      setLaunchPhase("error");
       setLaunchStatus(error instanceof Error ? error.message : "Launch failed.");
-    } finally {
-      setIsLaunching(false);
     }
   };
+
+  const launchBusy =
+    launchPhase === "approving" || launchPhase === "simulating" || launchPhase === "confirming";
+  const launchButtonLabel = isUploading
+    ? "Uploading logo…"
+    : launchPhase === "approving"
+      ? "Approve in wallet…"
+      : launchPhase === "simulating"
+        ? "Simulating…"
+        : launchPhase === "confirming"
+          ? "Confirm in wallet…"
+          : launchPhase === "done"
+            ? "Launch successful ✓"
+            : launchPhase === "error"
+              ? "Retry launch"
+              : !walletAddress
+                ? "Connect wallet"
+                : "Launch token 🚀";
 
   const connectWallet = async () => {
     const provider = getWalletProvider();
@@ -551,7 +549,7 @@ function App() {
           <div className="create-intro">
             <div className="eyebrow">TOKEN STUDIO</div>
             <h2>Make it yours.</h2>
-            <p>Start with the identity of your project, then set the pair and terms. You review and simulate everything before signing.</p>
+            <p>Start with the identity of your project, then set the pair and terms. One click simulates the launch, then your wallet asks you to confirm.</p>
             <div className="safe-callout"><ShieldCheck size={18} /><span><b>Simulate before you sign</b><br />Preflight runs the exact launch on-chain read-only. No transaction is sent until you approve it in your wallet.</span></div>
           </div>
           <div className="studio-card">
@@ -569,7 +567,7 @@ function App() {
             ) : (
               <div className="studio-content">
                 <LaunchConfigPanel onSelectionChange={handleLaunchConfigSelection} />
-                <label>First Buy <span className="optional">Optional · {launchConfig?.quote ?? "HYPE"}</span><input type="number" min="0" step="any" value={firstBuyInput} onChange={(e) => { setFirstBuyInput(e.target.value); setPreparedLaunch(null); setApprovalStatus(""); setPreflightStatus(""); setPredictedToken(""); setEstimatedGas(""); setEstimatedGasCost(""); setTransactionHash(""); setLaunchedToken(""); setLaunchStatus(""); }} placeholder="0" /><span className="optional">Initial buy uses the selected quote asset. Minimum token output: 0.</span></label>
+                <label>First Buy <span className="optional">Optional · {launchConfig?.quote ?? "HYPE"}</span><input type="number" min="0" step="any" value={firstBuyInput} onChange={(e) => { setFirstBuyInput(e.target.value); setPreparedLaunch(null); setApprovalStatus(""); setPreflightStatus(""); setTransactionHash(""); setLaunchedToken(""); setLaunchStatus(""); setLaunchPhase("idle"); }} placeholder="0" /><span className="optional">Initial buy uses the selected quote asset. Minimum token output: 0.</span></label>
                 <div className="field-row">
                   <label>Token name<input value={form.name} maxLength={32} onChange={(e) => update("name", e.target.value)} placeholder="e.g. Montra Labs" /></label>
                   <label>Symbol<input value={form.symbol} onChange={(e) => update("symbol", Array.from(e.target.value.replace(/[^0-9\p{L}\p{M}#/=\p{Emoji_Presentation}]/ug, "")).slice(0, 10).join(""))} placeholder="e.g. MLAB" /></label>
@@ -595,9 +593,22 @@ function App() {
                   <label>Website <span className="optional">Optional</span><input value={form.website} onChange={(e) => update("website", e.target.value)} placeholder="https://" /></label>
                   <label>X / Twitter <span className="optional">Optional</span><input value={form.twitter} onChange={(e) => update("twitter", e.target.value)} placeholder="@project" /></label>
                 </div>
+                {launchConfig && (
+                  <div className="launch-summary">
+                    Pair {launchConfig.quote} · Fee {launchConfig.fee} · Anti-snipe {launchConfig.windowLabel} · First buy {firstBuyInput.trim() || "0"} {launchConfig.quote} · 10% of creator fees to platform
+                  </div>
+                )}
+                {(launchStatus || approvalStatus || preflightStatus || launchedToken) && (
+                  <div className={"launch-status" + (launchPhase === "error" ? " error" : launchPhase === "done" ? " success" : "")}>
+                    {launchedToken ? (
+                      <span>✓ Launched: {launchedToken} · <a href={`https://montramarkets.xyz/token/${launchedToken}`} target="_blank" rel="noreferrer">View on Montra</a></span>
+                    ) : (
+                      <span>{launchStatus || approvalStatus || preflightStatus}</span>
+                    )}
+                  </div>
+                )}
                 <div className="form-actions">
-                  <button className="secondary-button" onClick={() => { uploadSeq.current++; setForm(initialForm); setLogoName(""); setLogoPreview(""); setLogoFile(null); setImageUri(""); setMetadataUri(""); setUploadedKey(""); setUploadState("idle"); setUploadError(""); setShowReview(false); const fileInput=document.querySelector<HTMLInputElement>(".file-input"); if(fileInput) fileInput.value=""; }}>Clear form</button>
-                  <button className="primary-button" disabled={!canPreview || !launchConfig} onClick={() => { setShowReview(true); window.setTimeout(() => document.getElementById("launch-review")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>{isUploading ? "Uploading logo…" : "Review launch"} <ArrowRight size={16} /></button>
+                  <button className="primary-button" type="button" disabled={!canPreview || !launchConfig || launchBusy || launchPhase === "done"} onClick={handleDirectLaunch}>{launchButtonLabel} <ArrowRight size={16} /></button>
                 </div>
               </div>
             )}
@@ -605,105 +616,6 @@ function App() {
         </section>
 
 
-        {showReview && (
-          <section className="review-section" id="launch-review">
-            <div className="review-heading">
-              <div>
-                <div className="eyebrow">FINAL CHECK</div>
-                <h2>Launch review.</h2>
-                <p>Verify your token identity and Factory configuration before proceeding.</p>
-              </div>
-              <span className="review-status"><i /> READY FOR REVIEW</span>
-            </div>
-
-            <div className="review-grid">
-              <article className="review-card">
-                <div className="review-card-heading">
-                  <span className="review-icon"><Sparkles size={17} /></span>
-                  <div><small>01 · TOKEN IDENTITY</small><h3>Project overview</h3></div>
-                </div>
-                <div className="review-token">
-                  <div className="review-avatar">
-                    {logoPreview ? <img src={logoPreview} alt="Token logo" /> : Array.from(form.symbol || "?")[0]}
-                  </div>
-                  <div><strong>{form.name || "Unnamed token"}</strong><span>${form.symbol || "SYMBOL"}</span></div>
-                </div>
-                <p className="review-description">{form.description || "No project description provided."}</p>
-                <div className="review-divider" />
-                <div className="review-line"><span>Website</span><b>{form.website || "Not provided"}</b></div>
-                <div className="review-line"><span>X / Twitter</span><b>{form.twitter || "Not provided"}</b></div>
-                <div className="review-line"><span>Logo &amp; metadata</span><b>{metadataReady ? "✓ Ready" : "Not ready"}</b></div>
-              </article>
-
-              <article className="review-card">
-                <div className="review-card-heading">
-                  <span className="review-icon"><ShieldCheck size={17} /></span>
-                  <div><small>02 · FACTORY PARAMETERS</small><h3>Launch configuration</h3></div>
-                </div>
-                <div className="review-line"><span>Fee tier</span><b>{launchConfig?.fee ?? "—"}</b></div>
-                <div className="review-line"><span>Anti-snipe window</span><b>{launchConfig?.windowLabel ?? "—"}</b></div>
-                <div className="review-line"><span>Base supply</span><b>{launchConfig?.supply ?? "—"}</b></div>
-                <div className="review-line"><span>Quote asset</span><b>{launchConfig?.quote ?? "—"}</b></div>
-                <div className="review-line"><span>First Buy</span><b>{firstBuyInput.trim() || "0"} {launchConfig?.quote ?? "HYPE"}</b></div>
-                <div className="review-divider" />
-                <div className="review-line"><span>Network</span><b>Elysium</b></div>
-                <div className="review-line"><span>Chain ID</span><b>99901</b></div>
-                <div className="review-line"><span>Factory</span><b className="review-address">0x38D3...fcD15</b></div>
-              </article>
-            </div>
-
-            <div className="review-safety">
-              <ShieldCheck size={20} />
-              <div><strong>Launch review · Transaction requires wallet approval</strong><p>No transaction is sent until you complete Preflight and explicitly approve the Launch transaction in your wallet.</p></div>
-            </div>
-
-            <div className="review-safety">
-              <div>
-                <strong>Preflight requirements</strong>
-                <p>Wallet: {walletAddress ? "Connected" : "Not connected"} · Configuration: {launchConfig ? "Selected" : "Not selected"} · Logo &amp; metadata: {metadataReady ? "Ready" : "Not ready"}</p>
-              </div>
-            </div>
-
-            <div className="review-safety">
-              <ShieldCheck size={20} />
-              <div>
-                <strong>Token approval</strong>
-                <p>{approvalStatus || "For a First Buy, approve the selected quote asset. HYPE does not need an ERC20 approval."}</p>
-                <strong>Preflight simulation</strong>
-                <p>{preflightStatus || "Run the read-only check before considering deployment."}</p>
-                {predictedToken && <p className="review-address">Predicted token: {predictedToken}</p>}
-                {estimatedGas && <p>Estimated gas: {Number(estimatedGas).toLocaleString("en-US")}</p>}
-                {estimatedGasCost && <p>Estimated gas cost: {estimatedGasCost} HYPE</p>}
-                {launchStatus && <p>{launchStatus}</p>}
-                {transactionHash && <p className="review-address">Transaction: {transactionHash}</p>}
-                {launchedToken && <p className="review-address">Launched token: {launchedToken}</p>}
-              </div>
-            </div>
-
-            <div className="review-actions">
-              {launchConfig && launchConfig.quoteAddress.toLowerCase() !== "0x0000000000000000000000000000000000000000" && (
-                <button
-                  className="secondary-button"
-                  type="button"
-                  onClick={handleApproveQuote}
-                  disabled={isApproving || !walletAddress || !launchConfig || Number(firstBuyInput) <= 0}
-                >
-                  {isApproving ? "Approving..." : "Approve " + launchConfig.quote}
-                </button>
-              )}
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={handlePreflight}
-                disabled={isPreflightRunning || !walletAddress || !launchConfig || !metadataUri || !imageUri}
-              >
-                {isPreflightRunning ? "Simulating..." : "Run Preflight Simulation"}
-              </button>
-              <button className="secondary-button" onClick={() => { setShowReview(false); document.getElementById("create-token")?.scrollIntoView({ behavior: "smooth" }); }}> <ArrowRight size={15} style={{ transform: "rotate(180deg)" }} /> Back to configuration</button>
-              <button className="primary-button" type="button" onClick={handleLaunch} disabled={!preparedLaunch || isLaunching || Boolean(transactionHash)}>{isLaunching ? "Launching..." : transactionHash ? "Launch successful" : "Launch token"} <ArrowUpRight size={15} /></button>
-            </div>
-          </section>
-        )}
         <section className="preview-section" id="token-preview">
           <div className="section-heading compact-heading">
             <div><div className="eyebrow">LOCAL PREVIEW</div><h2>Project overview.</h2></div>
