@@ -11,7 +11,7 @@ const API = "https://api.montramarkets.xyz";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const ZERO_HASH = ("0x" + "0".repeat(64)) as `0x${string}`;
 
-const SUPPORTED_QUOTES: { address: string; symbol: string; category: string }[] = [
+export const SUPPORTED_QUOTES: { address: string; symbol: string; category: string }[] = [
   { address: ZERO_ADDRESS, symbol: "HYPE", category: "Crypto & Elysium" },
   { address: "0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0", symbol: "KNTQ", category: "Crypto & Elysium" },
   { address: "0x11265018bf2d5a99fb71efae73ad670203c1df44", symbol: "wNVDAx", category: "Stocks" },
