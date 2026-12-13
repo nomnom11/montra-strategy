@@ -225,6 +225,250 @@ function CandleChart({
   );
 }
 
+const EXPLORER = "https://elysium.kinetiq.xyz/explorer";
+
+type Trade = {
+  id: number; txHash?: string; t: number; sender?: string; isBuy: boolean;
+  quoteAmount?: string; tokenAmount?: string; price?: string;
+};
+type Holder = { address: string; balance?: string; pct?: number; isCreator?: boolean };
+type FeeEvent = {
+  id: number; kind?: string; txHash?: string; t: number;
+  holder?: string; actor?: string; amount?: string;
+};
+
+const shortAddr = (a?: string) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
+const relTime = (t: number) => {
+  const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (sec < 60) return `${sec}s ago`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return `${Math.floor(sec / 86400)}d ago`;
+};
+const amountFmt = (n: number | null) =>
+  n === null ? "—" : n >= 1000 ? compact(n) : n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+
+// Trades / Holders / Fee activity, all from Montra API:
+// /trades?limit&before=<id>, /holders?limit, /rewards?limit&before=<id>.
+function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymbol }: {
+  address: string; quoteSymbol: string; quoteDecimals: number;
+  quoteUsd: number | null; tokenSymbol: string;
+}) {
+  const [tab, setTab] = useState<"trades" | "holders" | "fees">("trades");
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [holders, setHolders] = useState<Holder[]>([]);
+  const [holderMeta, setHolderMeta] = useState<{ count?: number; top10Pct?: number }>({});
+  const [fees, setFees] = useState<FeeEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [, setTick] = useState(0);
+  const base = `${API}/api/tokens/${address.toLowerCase()}`;
+
+  const loadTrades = async (before?: number) => {
+    const res = await fetch(`${base}/trades?limit=30${before ? `&before=${before}` : ""}`);
+    if (!res.ok) throw new Error(String(res.status));
+    const d = await res.json();
+    return (Array.isArray(d.trades) ? d.trades : []) as Trade[];
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true); setFailed(false);
+    setTrades([]); setHolders([]); setFees([]);
+    (async () => {
+      try {
+        const [t, h, f] = await Promise.all([
+          loadTrades(),
+          fetch(`${base}/holders?limit=50`).then((r) => (r.ok ? r.json() : null)),
+          fetch(`${base}/rewards?limit=30`).then((r) => (r.ok ? r.json() : null))
+        ]);
+        if (cancelled) return;
+        setTrades(t);
+        if (h) { setHolders(Array.isArray(h.holders) ? h.holders : []); setHolderMeta({ count: h.count, top10Pct: h.top10Pct }); }
+        if (f) setFees(Array.isArray(f.events) ? f.events : []);
+      } catch {
+        if (!cancelled) setFailed(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
+
+  // Live trades: poll while the Trades tab is visible; tick re-renders
+  // relative times every 15s.
+  useEffect(() => {
+    if (tab !== "trades") return;
+    const poll = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const fresh = await loadTrades();
+        setTrades((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          const merged = [...fresh.filter((x) => !seen.has(x.id)), ...prev];
+          return merged.sort((a, b) => b.id - a.id).slice(0, Math.max(prev.length, 30));
+        });
+      } catch { /* keep showing last data */ }
+    }, 20000);
+    const tick = window.setInterval(() => setTick((x) => x + 1), 15000);
+    return () => { window.clearInterval(poll); window.clearInterval(tick); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, address]);
+
+  const loadMore = async () => {
+    setMoreLoading(true);
+    try {
+      if (tab === "trades" && trades.length) {
+        const older = await loadTrades(trades[trades.length - 1].id);
+        setTrades((prev) => [...prev, ...older.filter((x) => !prev.some((y) => y.id === x.id))]);
+      } else if (tab === "holders") {
+        const res = await fetch(`${base}/holders?limit=${holders.length + 50}`);
+        if (res.ok) { const d = await res.json(); if (Array.isArray(d.holders)) setHolders(d.holders); }
+      } else if (tab === "fees" && fees.length) {
+        const res = await fetch(`${base}/rewards?limit=30&before=${fees[fees.length - 1].id}`);
+        if (res.ok) {
+          const d = await res.json();
+          const older = (Array.isArray(d.events) ? d.events : []) as FeeEvent[];
+          setFees((prev) => [...prev, ...older.filter((x) => !prev.some((y) => y.id === x.id))]);
+        }
+      }
+    } catch { /* keep current rows */ } finally { setMoreLoading(false); }
+  };
+
+  const tabs = [
+    { id: "trades" as const, label: "Trades" },
+    { id: "holders" as const, label: "Holders" },
+    { id: "fees" as const, label: "Fee activity" }
+  ];
+
+  return (
+    <div className="detail-activity-card">
+      <div className="detail-activity-tabs" role="tablist" aria-label="Token activity">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id}
+            className={tab === t.id ? "detail-activity-tab active" : "detail-activity-tab"}
+            onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
+        {tab === "holders" && holderMeta.count !== undefined && (
+          <span className="detail-activity-meta">
+            {holderMeta.count.toLocaleString("en-US")} holders
+            {holderMeta.top10Pct !== undefined ? ` · top 10 hold ${holderMeta.top10Pct.toFixed(1)}%` : ""}
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="detail-activity-empty">Loading activity…</div>
+      ) : failed ? (
+        <div className="detail-activity-empty">Could not load activity from Montra right now.</div>
+      ) : tab === "trades" ? (
+        trades.length === 0 ? (
+          <div className="detail-activity-empty">No trades yet for this token.</div>
+        ) : (
+          <div className="detail-table-wrap">
+            <table className="detail-table">
+              <thead><tr>
+                <th>Side</th><th>{quoteSymbol}</th><th>Dollars</th><th>{tokenSymbol}</th>
+                <th>Price</th><th>Trader</th><th>When</th>
+              </tr></thead>
+              <tbody>
+                {trades.map((t) => {
+                  const q = tokenAmount(t.quoteAmount, quoteDecimals);
+                  const tok = tokenAmount(t.tokenAmount);
+                  return (
+                    <tr key={t.id}>
+                      <td className={t.isBuy ? "detail-up" : "detail-down"}>{t.isBuy ? "Buy" : "Sell"}</td>
+                      <td>{amountFmt(q)}</td>
+                      <td>{q !== null && quoteUsd ? `$${(q * quoteUsd).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "—"}</td>
+                      <td>{amountFmt(tok)}</td>
+                      <td>{num(t.price)?.toPrecision(4) ?? "—"}</td>
+                      <td>
+                        {t.sender
+                          ? <a href={`${EXPLORER}/address/${t.sender}`} target="_blank" rel="noreferrer">{shortAddr(t.sender)}</a>
+                          : "—"}
+                      </td>
+                      <td title={new Date(t.t).toLocaleString("en-US")}>
+                        {t.txHash
+                          ? <a href={`${EXPLORER}/tx/${t.txHash}`} target="_blank" rel="noreferrer">{relTime(t.t)}</a>
+                          : relTime(t.t)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : tab === "holders" ? (
+        holders.length === 0 ? (
+          <div className="detail-activity-empty">No holder data yet for this token.</div>
+        ) : (
+          <div className="detail-table-wrap">
+            <table className="detail-table">
+              <thead><tr><th>#</th><th>Holder</th><th>Balance</th><th>% supply</th></tr></thead>
+              <tbody>
+                {holders.map((h, i) => (
+                  <tr key={h.address}>
+                    <td>{i + 1}</td>
+                    <td>
+                      <a href={`${EXPLORER}/address/${h.address}`} target="_blank" rel="noreferrer">{shortAddr(h.address)}</a>
+                      {h.isCreator ? <span className="detail-creator-badge">creator</span> : null}
+                    </td>
+                    <td>{amountFmt(tokenAmount(h.balance))} {tokenSymbol}</td>
+                    <td>{h.pct !== undefined ? `${h.pct.toFixed(2)}%` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : fees.length === 0 ? (
+        <div className="detail-activity-empty">
+          No fee distributions yet. Fees paid to a wallet are claimed from the Claim fees page;
+          holder-fee tokens show each distribution here as it happens.
+        </div>
+      ) : (
+        <div className="detail-table-wrap">
+          <table className="detail-table">
+            <thead><tr><th>Event</th><th>Amount</th><th>Recipient</th><th>When</th></tr></thead>
+            <tbody>
+              {fees.map((f) => (
+                <tr key={f.id}>
+                  <td>{(f.kind ?? "Fee").replace(/([a-z])([A-Z])/g, "$1 $2")}</td>
+                  <td>{amountFmt(tokenAmount(f.amount, quoteDecimals))} {quoteSymbol}</td>
+                  <td>
+                    {f.holder
+                      ? <a href={`${EXPLORER}/address/${f.holder}`} target="_blank" rel="noreferrer">{shortAddr(f.holder)}</a>
+                      : "—"}
+                  </td>
+                  <td title={new Date(f.t).toLocaleString("en-US")}>
+                    {f.txHash
+                      ? <a href={`${EXPLORER}/tx/${f.txHash}`} target="_blank" rel="noreferrer">{relTime(f.t)}</a>
+                      : relTime(f.t)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!loading && !failed &&
+        ((tab === "trades" && trades.length >= 30) ||
+          (tab === "holders" && holders.length >= 50 && (holderMeta.count ?? 0) > holders.length) ||
+          (tab === "fees" && fees.length >= 30)) && (
+          <button className="detail-load-more" onClick={loadMore} disabled={moreLoading}>
+            {moreLoading ? "Loading…" : "Load more"}
+          </button>
+        )}
+    </div>
+  );
+}
+
 type Props = {
   address: string;
   walletAddress: string;
@@ -424,6 +668,13 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
               Market cap in dollars at {quoteSymbol}'s price at the time, volume beneath, live from the trades as they happen.
             </p>
           </div>
+          <ActivityTabs
+            address={detail.address}
+            quoteSymbol={quoteSymbol}
+            quoteDecimals={detail.quote?.decimals ?? 18}
+            quoteUsd={num(detail.quote?.usd)}
+            tokenSymbol={detail.symbol ?? "Token"}
+          />
         </div>
 
         <aside className="detail-trade">
