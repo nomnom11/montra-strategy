@@ -7,7 +7,7 @@ import ClaimFeesPanel from "./ClaimFeesPanel";
 import TokenDetail from "./TokenDetail";
 import DocsPage from "./DocsPage";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
-import { createWalletClient, custom, defineChain, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, custom, defineChain, http, parseAbi, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExecution";
 
@@ -65,7 +65,7 @@ const initialForm: TokenForm = {
 };
 
 type Page =
-  | "home" | "create" | "markets" | "your-launches"
+  | "create" | "markets" | "your-launches"
   | "swap" | "claim-fees" | "docs" | "token";
 type Route = { page: Page; token?: string; anchor?: string };
 
@@ -79,16 +79,15 @@ function parseRoute(hash: string): Route {
   switch (h) {
     case "":
     case "home":
-      return { page: "home" };
-    case "how-it-works":
-    case "about":
-      return { page: "home", anchor: h };
-    case "create":
-    case "create-token":
-      return { page: "create" };
     case "markets":
     case "explore":
       return { page: "markets" };
+    case "how-it-works":
+    case "about":
+      return { page: "markets", anchor: h };
+    case "create":
+    case "create-token":
+      return { page: "create" };
     case "your-launches":
       return { page: "your-launches" };
     case "swap":
@@ -96,63 +95,118 @@ function parseRoute(hash: string): Route {
     case "claim-fees":
       return { page: "claim-fees" };
     default:
-      return { page: "home" };
+      return { page: "markets" };
   }
 }
 
-type MovingToken = {
-  address: string;
-  name: string;
-  symbol: string;
-  imageUrl?: string;
-  quote?: { symbol?: string };
-  volume1hUsd?: number;
-  volume24hUsd?: number;
-  traders1h?: number;
-  marketCapUsd?: number;
-};
+// Platform stats: OUR numbers only — tokens launched through Montra
+// Strategy (splitter fee recipients include the platform wallet, 90/10).
+// Seeded with the 7 platform launches verified on-chain 14 Dec 2026 so
+// first paint is instant; an incremental splitter-init log scan from the
+// seed block (cached in localStorage) picks up new launches in background.
+const PLATFORM_WALLET = "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7";
+const SPLITTER_INIT_TOPIC =
+  "0xd5070c73182c83e7d6d77fa17c41798eed9244146e6d8da29e93de4ed64b6b4f" as Hex;
+const PLATFORM_SEED_BLOCK = 24036626n;
+const PLATFORM_SEED: Array<{ splitter: string; token: string }> = [
+  { splitter: "0x2d9a077f8d8e2d1b7aa0ba9769f7725258d3c02b", token: "0x18e1507b54f8658412112e87a05100d9ff5b78dd" },
+  { splitter: "0x8e0ca8fc2a2988b968b6354f7b046342bd0637bd", token: "0x64b41adfd8c7a9751ca4ddee58d35c75d5841c69" },
+  { splitter: "0x56c8b28833246caec070afa2184e2c7c1e43e87c", token: "0x178ec00b55ef300ad8f63f4c234294250625a681" },
+  { splitter: "0x0bad3ef21cfe165230bc76aa58b9301d6e3d4ae2", token: "0x2becb7014aaf7139d6202cb6b2c360dad4f03440" },
+  { splitter: "0x60e15000396da69d0d42549286d7245a783773e0", token: "0x1c90c4bd051d4389e9e2e5dcae1cbf59410316f8" },
+  { splitter: "0xd59611681d30f66a7b72e71e0cacff5ea352aff4", token: "0x46e2bc0d3955c9869691454cffda0545c9ad588a" },
+  { splitter: "0x7dbe65eb3028a6adef1672e9de86f73bfc5568b6", token: "0x1eac9849bc782bc0fd37e271a013fc20a9776bb3" },
+];
 
-type GlobalStatsData = {
+type PlatformStatsData = {
+  tokens: number;
   volume24hUsd: number;
-  swaps24h: number;
-  paidUsd: number;
-  feesUsd: number;
-  tokensLaunched: number;
-  launched24h: number;
-  swaps: number;
+  feesGeneratedUsd: number;
+  feesClaimedUsd: number;
+  trades: number;
 };
 
-// Global Montra platform stats (live /api/stats), refreshed every minute.
-// "Paid to creators & holders" = total fees minus protocol fees, summed
-// from the API's per-quote breakdown — same figure Montra shows.
-function GlobalStats() {
-  const [stats, setStats] = useState<GlobalStatsData | null>(null);
+function PlatformStats() {
+  const [stats, setStats] = useState<PlatformStatsData | null>(null);
   useEffect(() => {
     let cancelled = false;
-    const load = () => {
-      fetch("https://api.montramarkets.xyz/api/stats")
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-        .then((d) => {
-          if (cancelled) return;
-          const protocolUsd = Array.isArray(d.byQuote)
-            ? d.byQuote.reduce((sum: number, q: { protocolFeesUsd?: number }) => sum + (q.protocolFeesUsd ?? 0), 0)
-            : 0;
-          setStats({
-            volume24hUsd: d.volume24hUsd,
-            swaps24h: d.swaps24h,
-            paidUsd: (d.feesUsd ?? 0) - protocolUsd,
-            feesUsd: d.feesUsd,
-            tokensLaunched: d.tokensLaunched,
-            launched24h: d.launched24h,
-            swaps: d.swaps,
-          });
+    const cacheKey = "montra-strategy.platformStats.v1";
+    let hits = [...PLATFORM_SEED];
+    let scannedBlock = PLATFORM_SEED_BLOCK;
+    try {
+      const raw = window.localStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as { block: string; hits: typeof hits };
+        if (Array.isArray(cached.hits) && cached.hits.length >= hits.length) hits = cached.hits;
+        if (cached.block) scannedBlock = BigInt(cached.block);
+      }
+    } catch { /* storage unavailable */ }
+
+    const loadDetails = async () => {
+      const details = await Promise.all(
+        hits.map(async (h) => {
+          try {
+            const r = await fetch(`https://api.montramarkets.xyz/api/tokens/${h.token.toLowerCase()}`);
+            return r.ok ? await r.json() : null;
+          } catch { return null; }
         })
-        .catch(() => { /* keep last good values / skeleton */ });
+      );
+      if (cancelled) return;
+      let volume24hUsd = 0, feesGeneratedUsd = 0, feesClaimedUsd = 0, trades = 0;
+      for (const d of details) {
+        if (!d) continue;
+        volume24hUsd += d.volume24hUsd ?? 0;
+        trades += d.swaps ?? d.stats?.swaps ?? 0;
+        const dec = d.quote?.decimals ?? 18;
+        const usd = d.quote?.usd ?? 0;
+        feesGeneratedUsd += (Number(d.stats?.creatorFees ?? 0) / 10 ** dec) * usd;
+        feesClaimedUsd += (Number(d.stats?.creatorClaimed ?? 0) / 10 ** dec) * usd;
+      }
+      setStats({ tokens: hits.length, volume24hUsd, feesGeneratedUsd, feesClaimedUsd, trades });
     };
-    load();
-    const id = window.setInterval(load, 60_000);
-    return () => { cancelled = true; window.clearInterval(id); };
+
+    const scanNew = async () => {
+      try {
+        const chain = defineChain({
+          id: 99901, name: "Elysium",
+          nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+          rpcUrls: { default: { http: ["https://rpc.elysium.kinetiq.xyz"] } }
+        });
+        const client = createPublicClient({ chain, transport: http("https://rpc.elysium.kinetiq.xyz") });
+        const head = await client.getBlockNumber();
+        if (head <= scannedBlock) return;
+        const logs = await client.getLogs({
+          fromBlock: scannedBlock + 1n, toBlock: head, topics: [SPLITTER_INIT_TOPIC]
+        } as never);
+        const seen = new Set(hits.map((h) => h.splitter.toLowerCase()));
+        const abi = parseAbi(["function token() view returns (address)"]);
+        let changed = false;
+        for (const log of logs as Array<{ address: string; data: string }>) {
+          if (seen.has(log.address.toLowerCase())) continue;
+          if (!log.data.toLowerCase().includes(PLATFORM_WALLET.slice(2))) continue;
+          try {
+            const token = await client.readContract({
+              address: log.address as Address, abi, functionName: "token"
+            });
+            hits.push({ splitter: log.address, token: token as string });
+            seen.add(log.address.toLowerCase());
+            changed = true;
+          } catch { /* skip unreadable splitter */ }
+        }
+        scannedBlock = head;
+        try {
+          window.localStorage.setItem(cacheKey, JSON.stringify({ block: head.toString(), hits }));
+        } catch { /* storage unavailable */ }
+        if (changed && !cancelled) loadDetails();
+      } catch { /* seed/cached numbers stay */ }
+    };
+
+    loadDetails();
+    const scanTimer = window.setTimeout(scanNew, 1500);
+    const poll = window.setInterval(loadDetails, 60_000);
+    return () => { cancelled = true; window.clearTimeout(scanTimer); window.clearInterval(poll); };
   }, []);
+
   const usd = (n?: number) =>
     n === undefined || !Number.isFinite(n)
       ? "—"
@@ -160,88 +214,34 @@ function GlobalStats() {
         ? `$${(n / 1_000_000).toFixed(2)}M`
         : n >= 1000
           ? `$${(n / 1000).toFixed(1)}K`
-          : `$${n.toFixed(2)}`;
-  const num = (n?: number) =>
-    n === undefined || !Number.isFinite(n) ? "—" : Math.round(n).toLocaleString("en-US");
+          : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const cells = stats
     ? [
-        { label: "Volume 24h", value: usd(stats.volume24hUsd), sub: `${num(stats.swaps24h)} trades` },
-        { label: "Paid to creators & holders", value: usd(stats.paidUsd), sub: `of ${usd(stats.feesUsd)} in fees` },
-        { label: "Tokens launched", value: num(stats.tokensLaunched), sub: `${num(stats.launched24h)} in the last day` },
-        { label: "Trades", value: num(stats.swaps), sub: "all time on Montra" },
+        { label: "Volume 24h", value: usd(stats.volume24hUsd), sub: "platform launches" },
+        { label: "Creator & platform fees", value: usd(stats.feesGeneratedUsd), sub: `${usd(stats.feesClaimedUsd)} claimed · 90/10 split` },
+        { label: "Tokens launched", value: String(stats.tokens), sub: "via Montra Strategy" },
+        { label: "Trades", value: stats.trades.toLocaleString("en-US"), sub: "all time · platform tokens" },
       ]
     : null;
   return (
-    <section className="global-stats" aria-label="Montra platform statistics">
-      {cells
-        ? cells.map((c) => (
-            <div key={c.label} className="global-stat">
-              <span className="global-stat-label">{c.label}</span>
-              <strong className="global-stat-value">{c.value}</strong>
-              <span className="global-stat-sub">{c.sub}</span>
-            </div>
-          ))
-        : [0, 1, 2, 3].map((i) => (
-            <div key={i} className="global-stat" aria-hidden="true">
-              <span className="skeleton global-stat-skeleton-label" />
-              <span className="skeleton global-stat-skeleton-value" />
-              <span className="skeleton global-stat-skeleton-sub" />
-            </div>
-          ))}
-    </section>
-  );
-}
-
-// Home preview: top moving markets (live Montra API), full table lives on
-// the Markets page.
-function HomeMoving() {
-  const [tokens, setTokens] = useState<MovingToken[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetch("https://api.montramarkets.xyz/api/tokens?sort=volume&limit=6&page=1")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data) => {
-        if (cancelled) return;
-        const list = Array.isArray(data) ? data : data.tokens ?? data.items ?? [];
-        setTokens(list.slice(0, 6));
-      })
-      .catch(() => { /* preview is optional; Markets page has full data */ });
-    return () => { cancelled = true; };
-  }, []);
-  const usd = (n?: number) =>
-    n === undefined || !Number.isFinite(n)
-      ? "—"
-      : n >= 1_000_000
-        ? `$${(n / 1_000_000).toFixed(2)}M`
-        : n >= 1000
-          ? `$${(n / 1000).toFixed(1)}K`
-          : `$${n.toFixed(2)}`;
-  return (
-    <section className="section home-moving" aria-label="Moving markets preview">
-      <div className="section-heading compact-heading">
-        <div><div className="eyebrow">MOVING NOW</div><h2>Markets in motion.</h2></div>
-        <a className="text-link" href="#markets">View all markets <ArrowRight size={14} /></a>
-      </div>
-      <div className="home-moving-grid">
-        {tokens.length === 0 ? (
-          <p className="home-moving-empty">Live markets load on the <a href="#markets">Markets page</a>.</p>
-        ) : tokens.map((t, i) => (
-          <a key={t.address} className="home-moving-card" href={`#token/${t.address}`}>
-            <span className="home-moving-rank">{i + 1}</span>
-            {t.imageUrl
-              ? <img className="home-moving-logo" src={t.imageUrl} alt="" loading="lazy" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-              : <span className="home-moving-logo fallback">{Array.from(t.symbol || "?")[0]}</span>}
-            <span className="home-moving-main">
-              <b>{t.name || t.symbol}</b>
-              <small>${t.symbol}{t.quote?.symbol ? ` · pair ${t.quote.symbol}` : ""}{t.traders1h ? ` · ${t.traders1h} traders` : ""}</small>
-            </span>
-            <span className="home-moving-vol"><b>{usd(t.volume1hUsd ?? t.volume24hUsd)}</b><small>vol</small></span>
-          </a>
-        ))}
-      </div>
-      <div className="hero-actions">
-        <a className="primary-button" href="#create">Create token <ArrowUpRight size={17} /></a>
-        <a className="secondary-button" href="#markets">Explore markets</a>
+    <section className="platform-stats" aria-label="Montra Strategy platform statistics">
+      <div className="eyebrow platform-stats-eyebrow">ON MONTRA STRATEGY</div>
+      <div className="global-stats">
+        {cells
+          ? cells.map((c) => (
+              <div key={c.label} className="global-stat">
+                <span className="global-stat-label">{c.label}</span>
+                <strong className="global-stat-value">{c.value}</strong>
+                <span className="global-stat-sub">{c.sub}</span>
+              </div>
+            ))
+          : [0, 1, 2, 3].map((i) => (
+              <div key={i} className="global-stat" aria-hidden="true">
+                <span className="skeleton global-stat-skeleton-label" />
+                <span className="skeleton global-stat-skeleton-value" />
+                <span className="skeleton global-stat-skeleton-sub" />
+              </div>
+            ))}
       </div>
     </section>
   );
@@ -741,14 +741,13 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#home" aria-label="Montra Strategy home">
+        <a className="brand" href="#markets" aria-label="Montra Strategy markets">
           <img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" />
           <span>MONTRA <b>STRATEGY</b></span>
         </a>
         <nav className={mobileMenu ? "nav-links open" : "nav-links"}>
-          <a href="#home" className={page === "home" ? "active" : ""}>Home</a>
-          <a href="#create" className={page === "create" ? "active" : ""}>Create token</a>
           <a href="#markets" className={page === "markets" || page === "token" ? "active" : ""}>Markets</a>
+          <a href="#create" className={page === "create" ? "active" : ""}>Create token</a>
           <a href="#your-launches" className={page === "your-launches" ? "active" : ""}>Your launches</a>
           <a href="#swap" className={page === "swap" ? "active" : ""}>Swap</a>
           <a href="#claim-fees" className={page === "claim-fees" ? "active" : ""}>Claim fees</a>
@@ -781,7 +780,7 @@ function App() {
             getProvider={getWalletProvider}
           />
         )}
-        {page === "home" && (
+        {page === "markets" && (
           <>
         <section className="hero">
           <div className="hero-copy">
@@ -828,9 +827,9 @@ function App() {
           </div>
         </section>
 
-        <GlobalStats />
+        <PlatformStats />
 
-        <HomeMoving />
+        <ExploreTokens onSwap={setSwapTarget} />
 
         <section className="section how-section" id="how-it-works">
           <div className="section-heading">
@@ -952,7 +951,6 @@ function App() {
 
           </>
         )}
-        {page === "markets" && <ExploreTokens onSwap={setSwapTarget} />}
         {page === "your-launches" && (
         <YourLaunches
           walletAddress={walletAddress}
@@ -979,11 +977,10 @@ function App() {
 
       <footer className="footer">
         <div className="footer-brand">
-          <a className="brand" href="#home"><img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /><span>MONTRA <b>STRATEGY</b></span></a>
+          <a className="brand" href="#markets"><img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /><span>MONTRA <b>STRATEGY</b></span></a>
           <p>Independent builder project on Elysium. Not an official Montra product. Always simulate before you sign.</p>
         </div>
         <nav className="footer-links" aria-label="Footer">
-          <a href="#home">Home</a>
           <a href="#create">Create token</a>
           <a href="#markets">Markets</a>
           <a href="#your-launches">Your launches</a>
