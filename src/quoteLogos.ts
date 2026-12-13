@@ -15,6 +15,12 @@ const QUOTE_LOGOS: Record<string, string> = {
     "https://api.montramarkets.xyz/metadata/bad9f047-d9d6-41c5-88f1-827ae4b90665/image", // EACCAT
   "0xd662d66ec991a3eae4ecbda34327264c53d4cf38":
     "https://api.montramarkets.xyz/metadata/c4d2c5a0-15b0-439d-806b-78ad93d20885/image", // CHAMELEON
+  "0x21436b58f67724025a53c396f796dcd50c6d4f44":
+    "https://api.montramarkets.xyz/metadata/69a1dc14-2417-406b-a8f5-26baa39673cc/image", // PORTED
+  "0x649607c1d577d9c963e978cbcc7734c16b2320e7":
+    "https://ipfs.filebase.io/ipfs/QmPSwXs3Q1E88UN3yFkpxKfn1P9EqjTkwd1Doc5SjGoPm7", // SOLVE
+  "0x74f811f35134d73221e5491135e4c8f963316953":
+    "https://ipfs.filebase.io/ipfs/bafkreih2l46apd4iencjsoicthek2xqup7td3jddrl3mkct5fibctovrbq", // AGI
   "0xe9c952cd198ff412113a465d34ff2c233f6f4ca1":
     "https://ipfs.filebase.io/ipfs/bafybeigkh32oynlsnslf2uq3eqg72oixwwxrsrd53fgyddev5gnsosblze" // NUM
 };
