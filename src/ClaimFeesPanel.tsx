@@ -394,7 +394,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           ) : null}
           <div className="launches-grid">
             {rows.map((r) => (
-              <article className="launch-card" key={r.token}>
+              <article className="launch-card clickable" key={r.token} onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a")) window.location.hash = `token/${r.token}`; }}>
                 <div className="launch-card-top">
                   <div className="launch-avatar">
                     {r.imageUrl
