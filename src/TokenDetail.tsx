@@ -40,7 +40,24 @@ type Detail = {
   recipientKind?: string;
   rewardsReceived?: string;
   metadata?: { twitter?: string; website?: string };
-  stats?: { creatorClaimed?: string; creatorFees?: string; buys?: number; sells?: number };
+  stats?: {
+    creatorClaimed?: string; creatorFees?: string; buys?: number; sells?: number;
+    swaps?: number; protocolFees?: string; hookFees?: string;
+  };
+  pool?: {
+    lpFeePips?: number; protocolFeePips?: number; totalFeePips?: number;
+    feeFixed?: boolean; feeLocked?: boolean;
+    earlyBuyFeeStartPips?: number; earlyBuyFeeWindow?: number; earlyBuyFeeUntil?: number;
+  };
+  live?: { creatorFee?: number; effectiveTotalFee?: string; creatorClaimable?: string };
+  liquidity?: {
+    outsideShareBps?: number; outsidePositions?: number;
+    rivalPools?: number; rivalShare24hBps?: number;
+  };
+  graduation?: { stage?: string; progressBps?: number; graduatedAt?: number | null };
+  lpLine?: { progressBps?: number; active?: boolean; activeAt?: number | null };
+  config?: { id?: number } | null;
+  choice?: { tier?: number; window?: number } | null;
 };
 
 type Candle = {
@@ -757,6 +774,187 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
   );
 }
 
+// Market-data panels (Montra-style): Fees so far / Liquidity / Fee per
+// trade. Every field from the token detail API, verified 14 Dec 2026
+// against MONTRA (wallet, 1%), Blobcat (splitter 90/10) and BLOB (holders):
+// - Creator share = stats.creatorClaimed + live.creatorClaimable
+//   (MONTRA: 1,130,258 + 13,442 = 1,143,700 KNTQ, matches Montra UI).
+// - To Montra = stats.protocolFees. Total paid = creator share + protocol.
+// - Split bar pips: pool.lpFeePips / pool.protocolFeePips / live.creatorFee
+//   (MONTRA 6000/4000/0; BLOB 1000/4000/5000; Blobcat 1000/4000/6000).
+// - Liquidity: liquidity.outsideShareBps / outsidePositions / rivalPools.
+// - Anti-snipe: pool.earlyBuyFeeStartPips/Window/Until (MONTRA 99%, 300s,
+//   ended). Launch terms: config.id row, or choice tier/window (launchWith).
+function MarketDataPanels({ detail }: { detail: Detail }) {
+  const decimals = detail.quote?.decimals ?? 18;
+  const quoteSymbol = detail.quote?.symbol ?? "HYPE";
+  const kind = detail.recipientKind ?? "";
+  const amt = (raw?: string) => tokenAmount(raw, decimals);
+  const fmtAmt = (n: number | null) =>
+    n === null ? "—" : `${n >= 1000 ? compact(n) : n.toLocaleString("en-US", { maximumFractionDigits: n < 1 && n > 0 ? 6 : 3 })} ${quoteSymbol}`;
+  const pct = (pips?: number) =>
+    pips === undefined ? "—" : `${(pips / 10000).toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
+
+  const claimed = amt(detail.stats?.creatorClaimed);
+  const claimable = amt(detail.live?.creatorClaimable);
+  const creatorShare = claimed !== null && claimable !== null ? claimed + claimable : null;
+  const toMontra = amt(detail.stats?.protocolFees);
+  const totalPaid = creatorShare !== null && toMontra !== null ? creatorShare + toMontra : null;
+  const swaps = detail.stats?.swaps ?? detail.swaps;
+  const lpPips = detail.pool?.lpFeePips;
+  const protocolPips = detail.pool?.protocolFeePips;
+  const creatorPips = detail.live?.creatorFee;
+  const splitTotal = (lpPips ?? 0) + (protocolPips ?? 0) + (creatorPips ?? 0);
+  const bar = (pips?: number) => (splitTotal > 0 && pips ? `${(pips / splitTotal) * 100}%` : "0%");
+
+  const grad = detail.graduation;
+  const gradText = !grad
+    ? "—"
+    : grad.stage === "graduated"
+      ? grad.graduatedAt
+        ? `Graduated ${new Date(grad.graduatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+        : "From launch · for good"
+      : `${((grad.progressBps ?? 0) / 100).toFixed(1)}% to graduation`;
+  const lp = detail.lpLine;
+  const lpText = !lp
+    ? "—"
+    : lp.active
+      ? lp.activeAt
+        ? `Active since ${new Date(lp.activeAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · LPs earn ${pct(lpPips)}`
+        : `From launch · LPs earn ${pct(lpPips)}`
+      : `${((lp.progressBps ?? 0) / 100).toFixed(1)}% to LP line`;
+
+  const earlyPips = detail.pool?.earlyBuyFeeStartPips ?? 0;
+  const earlyUntil = detail.pool?.earlyBuyFeeUntil ?? 0;
+  const earlyWindow = detail.pool?.earlyBuyFeeWindow ?? 0;
+  const antiSnipe = earlyPips > 0
+    ? `${earlyUntil && earlyUntil < Date.now() ? "ended" : "active"} · ${pct(earlyPips)} at launch to the pool's fee${earlyWindow ? ` over ${earlyWindow >= 60 ? `${Math.round(earlyWindow / 60)} minutes` : `${earlyWindow} seconds`}` : ""}`
+    : "None";
+
+  const launchTerms = detail.config?.id !== undefined
+    ? `Row ${detail.config.id} · a launch row the factory published`
+    : detail.choice
+      ? `launchWith · fee tier ${detail.choice.tier ?? "—"} · anti-snipe window ${detail.choice.window ?? 0}`
+      : "—";
+
+  const splitRecipients =
+    kind === "splitter" && detail.splitter?.recipients?.length
+      ? detail.splitter.recipients.map((address, i) => ({
+          address,
+          shareBps: Number(detail.splitter?.shares?.[i] ?? 0),
+          tag: address.toLowerCase() === PLATFORM_WALLET ? "Montra Strategy platform" : "creator"
+        }))
+      : null;
+
+  const liq = detail.liquidity;
+
+  return (
+    <div className="detail-market-grid">
+      <div className="detail-market-col">
+        <div className="creator-fees-card">
+          <div className="detail-market-head">
+            <h3>Fees so far</h3>
+            {swaps !== undefined && <span>{swaps.toLocaleString("en-US")} trades</span>}
+          </div>
+          <div className="creator-fees-row"><span>Total paid</span><b>{fmtAmt(totalPaid)}</b></div>
+          <div className="creator-fees-row">
+            <span>{kind === "holders" ? "The holders' share" : "The creator's share"}</span>
+            <b>{fmtAmt(creatorShare)}</b>
+          </div>
+          {splitRecipients && creatorShare !== null && splitRecipients.map((r) => (
+            <div className="creator-fees-row sub" key={r.address}>
+              <span>· {r.tag} {r.shareBps / 100}%</span>
+              <b>{fmtAmt((creatorShare * r.shareBps) / 10000)}</b>
+            </div>
+          ))}
+          <div className="creator-fees-row"><span>To Montra</span><b>{fmtAmt(toMontra)}</b></div>
+          <div className="creator-fees-row"><span>To liquidity</span><b>{pct(lpPips)} of each trade</b></div>
+          <p className="creator-fees-note">
+            Counted in {quoteSymbol}. The total leaves out what outside liquidity providers
+            earn, and the launch liquidity's fees in the token itself, which are burned.
+          </p>
+        </div>
+
+        <div className="creator-fees-card">
+          <h3>Liquidity</h3>
+          <p className="creator-fees-note detail-market-lead">
+            {pct(lpPips)} of every trade goes to the liquidity in range, pro rata. Anyone may
+            add liquidity; the launch liquidity is locked for good.
+          </p>
+          <div className="creator-fees-row">
+            <span>Outside liquidity</span>
+            <b>{liq?.outsideShareBps !== undefined ? `${(liq.outsideShareBps / 100).toFixed(2)}% of what trades meet now` : "—"}</b>
+          </div>
+          <div className="creator-fees-row">
+            <span>Outside positions</span>
+            <b>{liq?.outsidePositions !== undefined ? liq.outsidePositions.toLocaleString("en-US") : "—"}</b>
+          </div>
+          <div className="creator-fees-row">
+            <span>Other pools</span>
+            <b>
+              {liq?.rivalPools !== undefined
+                ? `${liq.rivalPools}${liq.rivalShare24hBps !== undefined ? ` · ${(liq.rivalShare24hBps / 100).toFixed(2)}% of the last day's trading` : ""}`
+                : "—"}
+            </b>
+          </div>
+          <a
+            className="primary-button detail-add-liquidity"
+            href={`https://montramarkets.xyz/token/${detail.address}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Add liquidity on Montra <ArrowUpRight size={14} />
+          </a>
+        </div>
+      </div>
+
+      <div className="creator-fees-card">
+        <div className="detail-market-head">
+          <h3>Fee {pct(detail.totalFeePips)} per trade</h3>
+          <span>{kind === "holders" ? "Pays holders" : kind === "splitter" ? "Pays a split" : "Pays a wallet"}</span>
+        </div>
+        <div className="detail-fee-bar" aria-hidden="true">
+          <span className="detail-fee-bar-lp" style={{ width: bar(lpPips) }} />
+          <span className="detail-fee-bar-protocol" style={{ width: bar(protocolPips) }} />
+          <span className="detail-fee-bar-creator" style={{ width: bar(creatorPips) }} />
+        </div>
+        <div className="detail-fee-legend">
+          <span>Liquidity {pct(lpPips)}</span>
+          <span>Montra {pct(protocolPips)}</span>
+          <span>{kind === "holders" ? "Holders" : "Creator"} {pct(creatorPips)}</span>
+        </div>
+        <div className="creator-fees-row"><span>Graduation</span><b>{gradText}</b></div>
+        <div className="creator-fees-row"><span>LP line</span><b>{lpText}</b></div>
+        <div className="creator-fees-row">
+          <span>Total</span>
+          <b>{detail.pool?.feeFixed ? "fixed · at its floor" : detail.pool?.feeLocked ? "locked" : "dynamic"}</b>
+        </div>
+        <div className="creator-fees-row">
+          <span>Protocol share</span>
+          <b>{pct(protocolPips)}{detail.pool?.feeLocked ? " · locked" : " · can only fall"}</b>
+        </div>
+        <div className="creator-fees-row">
+          <span>Effective all-in</span>
+          <b>{detail.live?.effectiveTotalFee ? pct(Number(detail.live.effectiveTotalFee)) : pct(detail.totalFeePips)}</b>
+        </div>
+        {detail.recipient && (
+          <div className="creator-fees-row">
+            <span>Fees go to</span>
+            <b>
+              <a href={`${EXPLORER}/address/${detail.recipient}`} target="_blank" rel="noreferrer">
+                {shortAddr(detail.recipient)}
+              </a>
+              {splitRecipients ? " (splitter)" : ""}
+            </b>
+          </div>
+        )}
+        <div className="creator-fees-row"><span>Anti-snipe fee</span><b>{antiSnipe}</b></div>
+        <div className="creator-fees-row"><span>Launch terms</span><b>{launchTerms}</b></div>
+      </div>
+    </div>
+  );
+}
+
 type Props = {
   address: string;
   walletAddress: string;
@@ -977,6 +1175,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
             quoteUsd={num(detail.quote?.usd)}
             tokenSymbol={detail.symbol ?? "Token"}
           />
+          <MarketDataPanels detail={detail} />
         </div>
 
         <aside className="detail-trade">
