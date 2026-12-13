@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LaunchConfigPanel, { type LaunchConfigSummary } from "./LaunchConfigPanel";
 import YourLaunches, { type LocalLaunch } from "./YourLaunches";
 import ExploreTokens from "./ExploreTokens";
-import SwapPanel from "./SwapPanel";
+import SwapPanel, { type SwapTarget } from "./SwapPanel";
 import ClaimFeesPanel from "./ClaimFeesPanel";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
 import { createWalletClient, custom, defineChain, type Address, type Hex } from "viem";
@@ -77,6 +77,21 @@ function App() {
   const [retryNonce, setRetryNonce] = useState(0);
   const uploadSeq = useRef(0);
   const [walletAddress, setWalletAddress] = useState("");
+  const [swapTarget, setSwapTarget] = useState<SwapTarget | null>(null);
+
+  // Per-token swap modal: Escape closes, body scroll locks while open so the
+  // list underneath keeps its scroll position.
+  useEffect(() => {
+    if (!swapTarget) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSwapTarget(null); };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [swapTarget]);
   const [walletStatus, setWalletStatus] = useState("Not connected");
   const [launchConfig, setLaunchConfig] = useState<LaunchConfigSummary | null>(null);
   const [firstBuyInput, setFirstBuyInput] = useState("0");
@@ -607,7 +622,7 @@ function App() {
           <div><span className="stat-label">FEE TIERS</span><strong className="status-text">1% – 10%</strong></div>
         </section>
 
-        <ExploreTokens />
+        <ExploreTokens onSwap={setSwapTarget} />
 
         <section className="section how-section" id="how-it-works">
           <div className="section-heading">
@@ -739,11 +754,12 @@ function App() {
           localLaunches={localLaunches}
           refreshKey={transactionHash}
           onConnect={connectWallet}
+          onSwap={setSwapTarget}
         />
 
         <SwapPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} />
 
-        <ClaimFeesPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} />
+        <ClaimFeesPanel walletAddress={walletAddress} onConnect={connectWallet} getProvider={getWalletProvider} onSwap={setSwapTarget} />
 
         <section className="about-section" id="about">
           <div className="about-mark"><img className="about-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /></div>
@@ -771,6 +787,36 @@ function App() {
           <span className="network-pill"><i /> Elysium · Chain ID 99901</span>
         </div>
       </footer>
+
+      {swapTarget && (
+        <div
+          className="swap-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Swap ${swapTarget.symbol}`}
+          onClick={() => setSwapTarget(null)}
+        >
+          <div className="swap-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="swap-modal-head">
+              <div>
+                <div className="eyebrow">SWAP ON MONTRA POOLS</div>
+                <h3>{swapTarget.name || swapTarget.symbol} <span>${swapTarget.symbol}</span></h3>
+              </div>
+              <button className="swap-modal-close" onClick={() => setSwapTarget(null)} aria-label="Close swap">
+                <X size={18} />
+              </button>
+            </div>
+            <SwapPanel
+              key={swapTarget.address.toLowerCase()}
+              walletAddress={walletAddress}
+              onConnect={connectWallet}
+              getProvider={getWalletProvider}
+              initialTarget={swapTarget}
+              embedded
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
