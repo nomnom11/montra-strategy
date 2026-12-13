@@ -92,17 +92,62 @@ function fmtAmount(raw: bigint, decimals: number): string {
   return value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 6 : 4 });
 }
 
+export type SwapTarget = {
+  address: string;
+  symbol: string;
+  name?: string;
+  logo?: string;
+  quoteSymbol?: string;
+  quoteAddress?: string;
+};
+
+// Resolve a card's quote to the canonical supported quote (HYPE = zero
+// address) so the prefilled pair is always the token's real Montra pool.
+function resolveQuote(target?: SwapTarget | null): SwapToken {
+  if (target) {
+    const bySymbol = target.quoteSymbol
+      ? QUOTE_TOKENS.find((t) => t.symbol.toLowerCase() === target.quoteSymbol!.toLowerCase())
+      : undefined;
+    if (bySymbol) return bySymbol;
+    if (target.quoteAddress) {
+      const byAddress = QUOTE_TOKENS.find(
+        (t) => t.address.toLowerCase() === target.quoteAddress!.toLowerCase()
+      );
+      if (byAddress) return byAddress;
+      return {
+        address: target.quoteAddress,
+        symbol: target.quoteSymbol ?? "?",
+        logo: quoteLogo(target.quoteAddress),
+        group: "Quote"
+      };
+    }
+  }
+  return QUOTE_TOKENS[0]; // HYPE
+}
+
 type Props = {
   walletAddress: string;
   onConnect: () => void;
   getProvider: () => { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined;
+  // When set (swap opened from a token card), prefill quote -> token (buy).
+  initialTarget?: SwapTarget | null;
+  // Embedded in the per-token modal: render only the card, no section heading.
+  embedded?: boolean;
 };
 
-export default function SwapPanel({ walletAddress, onConnect, getProvider }: Props) {
+export default function SwapPanel({ walletAddress, onConnect, getProvider, initialTarget, embedded }: Props) {
   const [tokens, setTokens] = useState<SwapToken[]>(QUOTE_TOKENS);
-  const [fromToken, setFromToken] = useState<SwapToken>(QUOTE_TOKENS[0]); // HYPE
-  const [toToken, setToToken] = useState<SwapToken>(
-    QUOTE_TOKENS.find((t) => t.symbol === "UNSEEN") ?? QUOTE_TOKENS[1]
+  const [fromToken, setFromToken] = useState<SwapToken>(() => resolveQuote(initialTarget));
+  const [toToken, setToToken] = useState<SwapToken>(() =>
+    initialTarget
+      ? {
+          address: initialTarget.address,
+          symbol: initialTarget.symbol,
+          name: initialTarget.name,
+          logo: initialTarget.logo ?? quoteLogo(initialTarget.address),
+          group: "Token"
+        }
+      : QUOTE_TOKENS.find((t) => t.symbol === "UNSEEN") ?? QUOTE_TOKENS[1]
   );
   const [pickerSide, setPickerSide] = useState<"from" | "to" | null>(null);
   const [search, setSearch] = useState("");
@@ -492,12 +537,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider }: Pro
     );
   };
 
-  return (
-    <section className="section swap-section" id="swap">
-      <div className="section-heading">
-        <div><div className="eyebrow">TRADE ON MONTRA POOLS</div><h2>Swap.</h2></div>
-        <p>Live quotes from the Montra router on Elysium. A token trades against its own quote asset — pick the pair, simulate, then confirm in your wallet.</p>
-      </div>
+  const card = (
       <div className="swap-card">
         <div className="swap-box">
           <div className="swap-box-head"><span>You pay</span>{balanceLine(fromToken)}</div>
@@ -665,6 +705,16 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider }: Pro
           then simply doesn't execute.
         </p>
       </div>
+  );
+
+  if (embedded) return card;
+  return (
+    <section className="section swap-section" id="swap">
+      <div className="section-heading">
+        <div><div className="eyebrow">TRADE ON MONTRA POOLS</div><h2>Swap.</h2></div>
+        <p>Live quotes from the Montra router on Elysium. A token trades against its own quote asset — pick the pair, simulate, then confirm in your wallet.</p>
+      </div>
+      {card}
     </section>
   );
 }
