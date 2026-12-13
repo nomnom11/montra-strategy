@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Check, Copy, Rocket, Wallet } from "lucide-react";
+import { quoteLogo } from "./quoteLogos";
 
 export type LocalLaunch = {
   token: string;
@@ -15,7 +16,7 @@ type ApiToken = {
   name: string;
   symbol: string;
   imageUrl?: string;
-  quote?: { symbol?: string };
+  quote?: { symbol?: string; address?: string };
   marketCapUsd?: number;
   holders?: number;
   launchedAt?: number;
@@ -157,7 +158,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 </div>
                 <div className="launch-card-title">
                   <strong>{t.name || "Unnamed token"}</strong>
-                  <span>${t.symbol} · pair {t.quote?.symbol ?? "HYPE"}</span>
+                  <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}</span>
                 </div>
                 <span className="launch-badge">LIVE</span>
               </div>
