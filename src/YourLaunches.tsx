@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Check, Copy, Rocket, Wallet } from "lucide-react";
+import { ArrowDownUp, ArrowUpRight, Check, Copy, Rocket, Wallet } from "lucide-react";
+import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
 
 export type LocalLaunch = {
@@ -30,6 +31,7 @@ type Props = {
   refreshKey: string;
   onConnect: () => void;
   onMigrateLaunch?: (token: string, creator: string) => void;
+  onSwap?: (target: SwapTarget) => void;
 };
 
 const imageSrc = (uri?: string) =>
@@ -43,7 +45,7 @@ const usd = (n?: number) =>
       ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
       : `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
-export default function YourLaunches({ walletAddress, localLaunches, refreshKey, onConnect, onMigrateLaunch }: Props) {
+export default function YourLaunches({ walletAddress, localLaunches, refreshKey, onConnect, onMigrateLaunch, onSwap }: Props) {
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -199,6 +201,15 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 <button className="copy-ca" onClick={() => copy(l.token)}>
                   {copied === l.token ? <Check size={13} /> : <Copy size={13} />} {short(l.token)}
                 </button>
+                <button
+                  className="swap-card-button"
+                  onClick={() => onSwap?.({
+                    address: l.token, symbol: l.symbol, name: l.name,
+                    logo: imageSrc(l.image), quoteSymbol: l.quote
+                  })}
+                >
+                  <ArrowDownUp size={13} /> Swap
+                </button>
                 <a href={`https://montramarkets.xyz/token/${l.token}`} target="_blank" rel="noreferrer">
                   View on Montra <ArrowUpRight size={13} />
                 </a>
@@ -227,6 +238,15 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
               <div className="launch-card-actions">
                 <button className="copy-ca" onClick={() => copy(t.address)}>
                   {copied === t.address ? <Check size={13} /> : <Copy size={13} />} {short(t.address)}
+                </button>
+                <button
+                  className="swap-card-button"
+                  onClick={() => onSwap?.({
+                    address: t.address, symbol: t.symbol, name: t.name, logo: t.imageUrl,
+                    quoteSymbol: t.quote?.symbol, quoteAddress: t.quote?.address
+                  })}
+                >
+                  <ArrowDownUp size={13} /> Swap
                 </button>
                 <a href={`https://montramarkets.xyz/token/${t.address}`} target="_blank" rel="noreferrer">
                   View on Montra <ArrowUpRight size={13} />
