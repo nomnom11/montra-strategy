@@ -554,7 +554,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
   if (error) {
     return (
       <section className="detail-section">
-        <a className="detail-back" href="#explore"><ArrowLeft size={15} /> Back to Explore</a>
+        <a className="detail-back" href="#markets"><ArrowLeft size={15} /> Back to Markets</a>
         <div className="launches-empty">
           <h3>Could not load this token.</h3>
           <p>{error} It may not be indexed by Montra yet — check again in a moment.</p>
@@ -565,7 +565,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
   if (!detail) {
     return (
       <section className="detail-section">
-        <a className="detail-back" href="#explore"><ArrowLeft size={15} /> Back to Explore</a>
+        <a className="detail-back" href="#markets"><ArrowLeft size={15} /> Back to Markets</a>
         <div className="detail-skeleton" aria-label="Loading token">
           <span className="skeleton skeleton-line wide" />
           <span className="skeleton skeleton-line" />
@@ -604,7 +604,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
 
   return (
     <section className="detail-section">
-      <a className="detail-back" href="#explore"><ArrowLeft size={15} /> Back to Explore</a>
+      <a className="detail-back" href="#markets"><ArrowLeft size={15} /> Back to Markets</a>
       <div className="detail-head">
         <div className="launch-avatar detail-avatar">
           {detail.imageUrl
