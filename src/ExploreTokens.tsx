@@ -141,7 +141,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
       ) : (
         <div className="launches-grid">
           {tokens.map((t, i) => (
-            <article className="launch-card" key={t.address}>
+            <article className="launch-card clickable" key={t.address} onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a")) window.location.hash = `token/${t.address}`; }}>
               <div className="launch-card-top">
                 {tab === "mcap" && <span className="rank-badge">#{i + 1}</span>}
                 <div className="launch-avatar">
