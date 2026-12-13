@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Check, Copy } from "lucide-react";
+import {
+  createPublicClient, defineChain, formatUnits, http, parseAbi,
+  type Address, type Hex
+} from "viem";
 import SwapPanel, { type SwapTarget } from "./SwapPanel";
+import { executeFeeClaim } from "./ClaimFeesPanel";
 import { quoteLogo } from "./quoteLogos";
 
 // Token detail page (#token/<address>), Montra-style layout in our design
@@ -17,6 +22,9 @@ type Detail = {
   imageUrl?: string;
   description?: string;
   creator?: string;
+  recipient?: string;
+  poolId?: string;
+  splitter?: { address?: string; recipients?: string[]; shares?: number[] };
   quote?: { address?: string; symbol?: string; decimals?: number; usd?: number };
   supply?: string;
   burned?: string;
@@ -485,6 +493,244 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
   );
 }
 
+// Creator fees card (Montra-style, under the Buy/Sell panel).
+// Data mapping, verified read-only 14 Dec 2026:
+// - Claimed = stats.creatorClaimed (API).
+// - Claimable now = exact on-chain simulation: hook.claim(poolId, to) from
+//   the recipient (creator/wallet kinds; EWALLET sim = creatorFees −
+//   creatorClaimed to the wei), splitter.distribute() total for split
+//   tokens (Blobcat sim = 0.00066 BLOB = creatorFees). API creatorFees is
+//   NOT lifetime for "wallet" kind (MONTRA: fees < claimed while on-chain
+//   claimable is 13,441 KNTQ), so it is only a fallback if simulation fails.
+// - Earned so far = Claimed + Claimable now.
+// - Split tokens: each recipient's claimable = total × share (owed() is 0
+//   until distribute() pulls fees from the hook, verified on Blobcat).
+// - Holders kind: fees stream to holders; claimable now is honestly 0.
+const HOOK = "0x6b1216a40b65c83e9c9e18a562c446697b8cf8ec" as Address;
+const PLATFORM_WALLET = "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7";
+const feeClient = createPublicClient({
+  chain: defineChain({
+    id: 99901,
+    name: "Elysium",
+    nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+    rpcUrls: { default: { http: ["https://rpc.elysium.kinetiq.xyz"] } }
+  }),
+  transport: http("https://rpc.elysium.kinetiq.xyz")
+});
+const hookClaimAbi = parseAbi(["function claim(bytes32 poolId, address to) returns (uint256)"]);
+const splitterDistributeAbi = parseAbi(["function distribute() returns (uint256)"]);
+
+function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClaimed }: {
+  detail: Detail;
+  walletAddress: string;
+  onConnect: () => void;
+  getProvider: Props["getProvider"];
+  onClaimed: () => void;
+}) {
+  const kind = detail.recipientKind ?? "";
+  const decimals = detail.quote?.decimals ?? 18;
+  const quoteSymbol = detail.quote?.symbol ?? "HYPE";
+  const quoteUsd = num(detail.quote?.usd);
+  const claimed = BigInt(detail.stats?.creatorClaimed ?? "0");
+  const [claimable, setClaimable] = useState<bigint | null>(null);
+  const [claiming, setClaiming] = useState(false);
+  const [status, setStatus] = useState("");
+  const [txHash, setTxHash] = useState("");
+  const [copiedAddr, setCopiedAddr] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    const fallback = () => {
+      const fees = BigInt(detail.stats?.creatorFees ?? "0");
+      return fees > claimed ? fees - claimed : 0n;
+    };
+    const load = async () => {
+      if (document.hidden && claimable !== null) return;
+      try {
+        let value: bigint;
+        if (kind === "holders") {
+          value = 0n;
+        } else if (kind === "splitter" && detail.splitter?.address) {
+          const { result } = await feeClient.simulateContract({
+            address: detail.splitter.address as Address,
+            abi: splitterDistributeAbi,
+            functionName: "distribute",
+            account: "0x0000000000000000000000000000000000000001" as Address
+          });
+          value = result as bigint;
+        } else if (detail.poolId && detail.recipient) {
+          const { result } = await feeClient.simulateContract({
+            address: HOOK,
+            abi: hookClaimAbi,
+            functionName: "claim",
+            args: [detail.poolId as Hex, detail.recipient as Address],
+            account: detail.recipient as Address
+          });
+          value = result as bigint;
+        } else {
+          value = fallback();
+        }
+        if (!cancelled) setClaimable(value);
+      } catch {
+        if (!cancelled) setClaimable(fallback());
+      }
+    };
+    void load();
+    const poll = window.setInterval(load, 20000);
+    const onVisible = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.address, detail.stats?.creatorFees, detail.stats?.creatorClaimed, kind]);
+
+  const earned = claimable === null ? null : claimed + claimable;
+  const fmt = (raw: bigint | null) => {
+    if (raw === null) return "…";
+    const value = Number(formatUnits(raw, decimals));
+    const text = value === 0
+      ? "0"
+      : value >= 1000
+        ? compact(value)
+        : value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 6 : 4 });
+    const usd = quoteUsd && value > 0
+      ? ` · $${(value * quoteUsd).toLocaleString("en-US", { maximumFractionDigits: value * quoteUsd < 1 ? 4 : 2 })}`
+      : "";
+    return `${text} ${quoteSymbol}${usd}`;
+  };
+
+  const recipients: { address: string; shareBps: number; tag?: string }[] =
+    kind === "splitter" && detail.splitter?.recipients?.length
+      ? detail.splitter.recipients.map((address, i) => ({
+          address,
+          shareBps: Number(detail.splitter?.shares?.[i] ?? 0),
+          tag: address.toLowerCase() === PLATFORM_WALLET
+            ? "Montra Strategy platform"
+            : detail.creator && address.toLowerCase() === detail.creator.toLowerCase()
+              ? "creator"
+              : undefined
+        }))
+      : detail.recipient
+        ? [{
+            address: detail.recipient,
+            shareBps: 10000,
+            tag: kind === "holders"
+              ? "streams to holders"
+              : detail.creator && detail.recipient.toLowerCase() === detail.creator.toLowerCase()
+                ? "creator"
+                : undefined
+          }]
+        : [];
+
+  const myShare = walletAddress
+    ? recipients.find((r) => r.address.toLowerCase() === walletAddress.toLowerCase())
+    : undefined;
+  const myClaimable = claimable !== null && myShare
+    ? (claimable * BigInt(myShare.shareBps)) / 10000n
+    : 0n;
+  const canClaim = kind !== "holders" && !!myShare && myClaimable > 0n;
+
+  const handleClaim = async () => {
+    if (!walletAddress) { onConnect(); return; }
+    setClaiming(true);
+    setStatus("Claiming creator fees…");
+    setTxHash("");
+    try {
+      const hash = await executeFeeClaim({
+        kind,
+        poolId: detail.poolId ?? "",
+        splitter: detail.splitter?.address,
+        walletAddress,
+        getProvider
+      });
+      setTxHash(hash);
+      setStatus(`Claimed ${fmt(myClaimable)}.`);
+      onClaimed();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Claim failed.";
+      setStatus(/user rejected|denied/i.test(message)
+        ? "Cancelled in wallet — nothing was sent."
+        : `Claim couldn't execute. Nothing was sent. (${message.slice(0, 140)})`);
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  const copyAddr = async (addr: string) => {
+    try {
+      await navigator.clipboard.writeText(addr);
+      setCopiedAddr(addr);
+      window.setTimeout(() => setCopiedAddr(""), 1600);
+    } catch { /* clipboard unavailable */ }
+  };
+
+  return (
+    <div className="creator-fees-card">
+      <h3>Creator fees</h3>
+      {recipients.map((r) => (
+        <div className="creator-fees-row" key={r.address}>
+          <span>
+            Paid to{r.tag ? ` · ${r.tag}` : ""}
+            {kind === "splitter" ? ` · ${r.shareBps / 100}%` : ""}
+          </span>
+          <b>
+            <a href={`${EXPLORER}/address/${r.address}`} target="_blank" rel="noreferrer">
+              {shortAddr(r.address)}
+            </a>
+            <button className="creator-fees-copy" onClick={() => copyAddr(r.address)} aria-label="Copy address">
+              {copiedAddr === r.address ? <Check size={12} /> : <Copy size={12} />}
+            </button>
+          </b>
+        </div>
+      ))}
+      {kind === "splitter" && claimable !== null && recipients.length > 1 && (
+        recipients.map((r) => (
+          <div className="creator-fees-row sub" key={`share-${r.address}`}>
+            <span>Claimable · {shortAddr(r.address)}</span>
+            <b>{fmt((claimable * BigInt(r.shareBps)) / 10000n)}</b>
+          </div>
+        ))
+      )}
+      <div className="creator-fees-row">
+        <span>Earned so far</span>
+        <b>{quoteLogo(detail.quote?.address) && <img className="quote-logo" src={quoteLogo(detail.quote?.address)} alt="" />}{fmt(earned)}</b>
+      </div>
+      <div className="creator-fees-row">
+        <span>Claimed</span>
+        <b>{fmt(claimed)}</b>
+      </div>
+      <div className="creator-fees-row">
+        <span>Claimable now</span>
+        <b>{fmt(claimable)}</b>
+      </div>
+      {canClaim ? (
+        <button className="primary-button creator-fees-claim" onClick={handleClaim} disabled={claiming}>
+          {claiming ? "Claiming…" : `Claim ${fmt(myClaimable)}`}
+        </button>
+      ) : (
+        <p className="creator-fees-note">
+          {kind === "holders"
+            ? "Creator fees stream to holders automatically — there is no wallet claim for this token."
+            : "Only the address this token pays can claim it; nobody can send it there for them."}
+        </p>
+      )}
+      {status && (
+        <p className="creator-fees-note">
+          {status}
+          {txHash && (
+            <> <a href={`${EXPLORER}/tx/${txHash}`} target="_blank" rel="noreferrer">
+              View tx <ArrowUpRight size={12} />
+            </a></>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 type Props = {
   address: string;
   walletAddress: string;
@@ -500,23 +746,37 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
   const [candlesLoading, setCandlesLoading] = useState(true);
   const [copied, setCopied] = useState(false);
 
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadedAddress = useRef("");
   useEffect(() => {
-    window.scrollTo({ top: 0 });
     let cancelled = false;
-    setDetail(null);
-    setError("");
-    (async () => {
+    if (loadedAddress.current !== address.toLowerCase()) {
+      loadedAddress.current = address.toLowerCase();
+      window.scrollTo({ top: 0 });
+      setDetail(null);
+      setError("");
+    }
+    const load = async (initial: boolean) => {
       try {
         const res = await fetch(`${API}/api/tokens/${address.toLowerCase()}`);
         if (!res.ok) throw new Error(`Montra API error ${res.status}.`);
         const d = (await res.json()) as Detail;
         if (!cancelled) setDetail(d);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load this token.");
+        if (!cancelled && initial) setError(err instanceof Error ? err.message : "Could not load this token.");
       }
-    })();
-    return () => { cancelled = true; };
-  }, [address]);
+    };
+    void load(true);
+    // Keep stats + creator fees fresh; pause while the tab is hidden.
+    const poll = window.setInterval(() => { if (!document.hidden) void load(false); }, 20000);
+    const onVisible = () => { if (!document.hidden) void load(false); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [address, reloadTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -705,6 +965,13 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
               variant="detail"
             />
           )}
+          <CreatorFeesCard
+            detail={detail}
+            walletAddress={walletAddress}
+            onConnect={onConnect}
+            getProvider={getProvider}
+            onClaimed={() => setReloadTick((n) => n + 1)}
+          />
         </aside>
       </div>
     </section>
