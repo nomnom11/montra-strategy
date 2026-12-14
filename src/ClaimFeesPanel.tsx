@@ -18,6 +18,12 @@ import {
   detailLaunchedViaTrax,
   shouldShowTraxNotOfficialBadge
 } from "./traxBadge";
+import {
+  getClaimedRecord,
+  readClaimedRecords,
+  saveClaimedRecord,
+  type ClaimedRecord
+} from "./claimedStatus";
 
 // Creator-fee claim paths, verified read-only on Elysium (14 Dec 2026):
 // - recipientKind "creator": hook.claim(poolId, to) selector 0x96c144f0,
@@ -91,6 +97,10 @@ type FeeRow = {
   holderBalance?: bigint; // holders kind: token balance of this wallet
   launchedViaTrax: boolean; // platform fee split fingerprint
   creator: string;
+  creatorFees: bigint; // stats.creatorFees (baseline for Claimed state)
+  creatorClaimed: bigint; // stats.creatorClaimed
+  claimed?: boolean; // already claimed, no new fees since
+  claimedAmount?: bigint;
 };
 
 type SplitterHit = { splitter: string; poolId: string; shareBps: number };
@@ -188,7 +198,9 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string, anyHolde
     quoteDecimals: typeof quote.decimals === "number" ? quote.decimals : 18,
     totalClaimable: totalClaimable > 0n ? totalClaimable : 0n,
     launchedViaTrax: detailLaunchedViaTrax(detail),
-    creator: String(detail.creator ?? "")
+    creator: String(detail.creator ?? ""),
+    creatorFees: BigInt(stats.creatorFees ?? "0"),
+    creatorClaimed: BigInt(stats.creatorClaimed ?? "0")
   };
   if (kind === "creator" || kind === "wallet") {
     if (String(detail.recipient ?? "").toLowerCase() !== wallet.toLowerCase()) return null;
@@ -282,6 +294,64 @@ export async function executeHolderAction(args: {
   return hash;
 }
 
+// Reconcile a row with the persisted Claimed state. The API can lag after a
+// claim, so while creatorFees has not grown past the claim-time baseline the
+// row stays Claimed (claimable forced to 0) instead of offering the same
+// amount again. Once new fees accrue, only the new amount is claimable.
+function applyClaimedState(
+  row: FeeRow,
+  wallet: string,
+  records: Record<string, ClaimedRecord>
+): FeeRow {
+  if (row.kind === "holders") {
+    const record = getClaimedRecord(wallet, row.token, "holders", records);
+    if (record && (row.holderEarned ?? 0n) === 0n) {
+      return { ...row, claimed: true, claimedAmount: BigInt(record.amount || "0") };
+    }
+    return row;
+  }
+  const record = getClaimedRecord(wallet, row.token, "fees", records);
+  if (!record) {
+    // Claimed elsewhere (e.g. on Montra): nothing left, but fees were paid.
+    if (row.claimable === 0n && row.creatorClaimed > 0n) {
+      return {
+        ...row,
+        claimed: true,
+        claimedAmount: (row.creatorClaimed * BigInt(row.shareBps)) / 10000n
+      };
+    }
+    return row;
+  }
+  try {
+    const baselineFees = BigInt(record.baselineFees ?? "0");
+    const baselineClaimed = BigInt(record.baselineClaimed ?? "0");
+    const baselineTotal = BigInt(record.baselineTotalClaimable ?? "0");
+    if (row.creatorFees <= baselineFees) {
+      return {
+        ...row,
+        claimed: true,
+        claimedAmount: BigInt(record.amount || "0"),
+        claimable: 0n,
+        totalClaimable: 0n
+      };
+    }
+    const expectedClaimed = baselineClaimed + baselineTotal;
+    if (row.creatorClaimed < expectedClaimed) {
+      // New fees arrived but the API has not registered the claim yet:
+      // only the growth beyond the baseline is claimable.
+      const total = row.creatorFees > expectedClaimed
+        ? row.creatorFees - expectedClaimed
+        : 0n;
+      return {
+        ...row,
+        totalClaimable: total,
+        claimable: (total * BigInt(row.shareBps)) / 10000n
+      };
+    }
+  } catch { /* malformed record: fall through to live row */ }
+  return row;
+}
+
 export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, onSwap }: Props & { onSwap?: (target: SwapTarget) => void }) {
   const [rows, setRows] = useState<FeeRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -294,6 +364,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
   const [holderQuery, setHolderQuery] = useState("");
   const [holderRow, setHolderRow] = useState<FeeRow | null>(null);
   const [holderChecking, setHolderChecking] = useState(false);
+  const [, setClaimedRecords] = useState<Record<string, ClaimedRecord>>(() => readClaimedRecords());
 
   const load = useCallback(async () => {
     if (!walletAddress) { setRows([]); return; }
@@ -327,11 +398,15 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
       }
       const all = [...new Set([...creatorAddresses, ...splitterTokens].map((a) => a.toLowerCase()))];
       const details = await Promise.all(all.map(fetchTokenDetail));
-      const next = details
+      const rawRows = details
         .map((d) => (d ? rowFromDetail(d, walletAddress) : null))
-        .filter((r): r is FeeRow => r !== null)
+        .filter((r): r is FeeRow => r !== null);
+      await Promise.all(rawRows.filter((r) => r.kind === "holders").map((r) => enrichHolderRow(r, walletAddress)));
+      const records = readClaimedRecords();
+      setClaimedRecords(records);
+      const next = rawRows
+        .map((r) => applyClaimedState(r, walletAddress, records))
         .sort((a, b) => (b.claimable > a.claimable ? 1 : b.claimable < a.claimable ? -1 : 0));
-      await Promise.all(next.filter((r) => r.kind === "holders").map((r) => enrichHolderRow(r, walletAddress)));
       setRows(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load creator fees.");
@@ -357,6 +432,36 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
     return [...map.entries()];
   }, [claimableRows]);
 
+  const markFeeClaimed = (row: FeeRow, hash: string) => {
+    setClaimedRecords(saveClaimedRecord(walletAddress, row.token, "fees", {
+      amount: row.claimable.toString(),
+      baselineFees: row.creatorFees.toString(),
+      baselineClaimed: row.creatorClaimed.toString(),
+      baselineTotalClaimable: row.totalClaimable.toString(),
+      at: Date.now(),
+      tx: hash
+    }));
+    setRows((prev) => prev.map((r) => r.token === row.token
+      ? { ...r, claimed: true, claimedAmount: row.claimable, claimable: 0n, totalClaimable: 0n }
+      : r));
+  };
+
+  const markHolderClaimed = (row: FeeRow, hash: string) => {
+    setClaimedRecords(saveClaimedRecord(walletAddress, row.token, "holders", {
+      amount: (row.holderEarned ?? 0n).toString(),
+      at: Date.now(),
+      tx: hash
+    }));
+    const claimedRow = {
+      ...row,
+      claimed: true,
+      claimedAmount: row.holderEarned ?? 0n,
+      holderEarned: 0n
+    };
+    setRows((prev) => prev.map((r) => r.token === row.token ? claimedRow : r));
+    setHolderRow((prev) => prev?.token === row.token ? claimedRow : prev);
+  };
+
   const claimOne = (row: FeeRow): Promise<string> =>
     executeFeeClaim({
       kind: row.kind, poolId: row.poolId, splitter: row.splitter,
@@ -370,6 +475,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
     setTxHash("");
     try {
       const hash = await claimOne(row);
+      markFeeClaimed(row, hash);
       setTxHash(hash);
       setStatus(`Claimed ${fmtAmount(row.claimable, row.quoteDecimals)} ${row.quoteSymbol} from $${row.symbol}.`);
       setReloadTick((n) => n + 1);
@@ -392,6 +498,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
       for (const row of claimableRows) {
         setStatus(`Claiming ${done + 1}/${claimableRows.length}: $${row.symbol}…`);
         const hash = await claimOne(row);
+        markFeeClaimed(row, hash);
         setTxHash(hash);
         done++;
       }
@@ -417,6 +524,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
       : `Starting the rewards stream for $${row.symbol}…`);
     try {
       const hash = await executeHolderAction({ action, token: row.token, walletAddress, getProvider });
+      if (action === "claim") markHolderClaimed(row, hash);
       setTxHash(hash);
       setStatus(action === "claim"
         ? `Claimed ${fmtAmount(row.holderEarned ?? 0n, row.quoteDecimals)} ${row.quoteSymbol} holder rewards from $${row.symbol}.`
@@ -452,7 +560,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
         return;
       }
       await enrichHolderRow(row, walletAddress);
-      setHolderRow(row);
+      setHolderRow(applyClaimedState(row, walletAddress, readClaimedRecords()));
       setStatus("");
     } finally {
       setHolderChecking(false);
@@ -478,7 +586,9 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
       </div>
       <div className="launch-card-meta">
         <span>
-          Your holder rewards <b>{fmtAmount(r.holderEarned ?? 0n, r.quoteDecimals)} {r.quoteSymbol}</b>
+          {r.claimed
+            ? <>Claimed <b>{fmtAmount(r.claimedAmount ?? 0n, r.quoteDecimals)} {r.quoteSymbol}</b></>
+            : <>Your holder rewards <b>{fmtAmount(r.holderEarned ?? 0n, r.quoteDecimals)} {r.quoteSymbol}</b></>}
           {(r.holderWaiting ?? 0n) > 0n
             ? ` · ${fmtAmount(r.holderWaiting ?? 0n, r.quoteDecimals)} ${r.quoteSymbol} waiting to stream`
             : ""}
@@ -517,6 +627,8 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           >
             {claiming === r.token ? "Starting…" : "Start rewards stream"}
           </button>
+        ) : r.claimed ? (
+          <button className="primary-button claim-button claimed-button" disabled>Claimed ✓</button>
         ) : (
           <button className="primary-button claim-button" disabled>Nothing to claim yet</button>
         )}
@@ -612,10 +724,14 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                 <div className="launch-card-meta">
                   {(
                     <span>
-                      Claimable <b>{fmtAmount(r.claimable, r.quoteDecimals)} {r.quoteSymbol}</b>
-                      {r.kind === "splitter"
-                        ? ` of ${fmtAmount(r.totalClaimable, r.quoteDecimals)} ${r.quoteSymbol} total`
-                        : ""}
+                      {r.claimed
+                        ? <>Claimed <b>{fmtAmount(r.claimedAmount ?? 0n, r.quoteDecimals)} {r.quoteSymbol}</b></>
+                        : <>
+                            Claimable <b>{fmtAmount(r.claimable, r.quoteDecimals)} {r.quoteSymbol}</b>
+                            {r.kind === "splitter"
+                              ? ` of ${fmtAmount(r.totalClaimable, r.quoteDecimals)} ${r.quoteSymbol} total`
+                              : ""}
+                          </>}
                     </span>
                   )}
                 </div>
@@ -635,15 +751,17 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                   </button>
                   {(
                     <button
-                      className="primary-button claim-button"
+                      className={r.claimed ? "primary-button claim-button claimed-button" : "primary-button claim-button"}
                       onClick={() => handleClaim(r)}
-                      disabled={r.claimable === 0n || claiming !== ""}
+                      disabled={r.claimed || r.claimable === 0n || claiming !== ""}
                     >
                       {claiming === r.token
                         ? "Claiming…"
-                        : r.claimable === 0n
-                          ? "Nothing to claim"
-                          : `Claim ${fmtAmount(r.claimable, r.quoteDecimals)} ${r.quoteSymbol}`}
+                        : r.claimed
+                          ? "Claimed ✓"
+                          : r.claimable === 0n
+                            ? "Nothing to claim"
+                            : `Claim ${fmtAmount(r.claimable, r.quoteDecimals)} ${r.quoteSymbol}`}
                     </button>
                   )}
                 </div>
