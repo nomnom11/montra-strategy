@@ -1187,7 +1187,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
           <ShieldAlert size={18} aria-hidden="true" />
           <span>
             <b>Not the official TRAX token.</b> This token uses the TRAX name
-            and was launched through this website by a third party. Always
+            but was not launched by the official TRAX deployer wallet. Always
             verify contract addresses from official TRAX channels before trading.
           </span>
         </div>
