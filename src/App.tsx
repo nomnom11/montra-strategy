@@ -979,7 +979,6 @@ function App() {
                     <span className="summary-chip">Fee <b>{launchConfig.fee}</b></span>
                     <span className="summary-chip">Anti-snipe <b>{launchConfig.windowLabel}</b></span>
                     <span className="summary-chip">First buy <b>{firstBuyInput.trim() || "0"} {launchConfig.quote}</b></span>
-                    <span className="summary-chip">Platform <b>10% of creator fees</b></span>
                     {isTraxNamed(form.name, form.symbol) && !isOfficialTraxDeployer(walletAddress) ? (
                       <span className="summary-chip"><NotOfficialBadge compact /> badge will be shown for this token</span>
                     ) : null}
