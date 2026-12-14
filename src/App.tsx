@@ -219,13 +219,13 @@ function PlatformStats() {
     ? [
         { label: "Volume 24h", value: usd(stats.volume24hUsd), sub: "platform launches" },
         { label: "Creator & platform fees", value: usd(stats.feesGeneratedUsd), sub: `${usd(stats.feesClaimedUsd)} claimed · 90/10 split` },
-        { label: "Tokens launched", value: String(stats.tokens), sub: "via Montra Strategy" },
+        { label: "Tokens launched", value: String(stats.tokens), sub: "via TRAX" },
         { label: "Trades", value: stats.trades.toLocaleString("en-US"), sub: "all time · platform tokens" },
       ]
     : null;
   return (
-    <section className="platform-stats" aria-label="Montra Strategy platform statistics">
-      <div className="eyebrow platform-stats-eyebrow">ON MONTRA STRATEGY</div>
+    <section className="platform-stats" aria-label="TRAX platform statistics">
+      <div className="eyebrow platform-stats-eyebrow">ON TRAX</div>
       <div className="global-stats">
         {cells
           ? cells.map((c) => (
@@ -741,9 +741,9 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#markets" aria-label="Montra Strategy markets">
-          <img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" />
-          <span>MONTRA <b>STRATEGY</b></span>
+        <a className="brand" href="#markets" aria-label="TRAX markets">
+          <img className="brand-logo" src="/trax-logo.png" alt="TRAX" />
+          <span className="brand-word" aria-label="TRAX">TRΛX</span>
         </a>
         <nav className={mobileMenu ? "nav-links open" : "nav-links"}>
           <a href="#markets" className={page === "markets" || page === "token" ? "active" : ""}>Markets</a>
@@ -784,7 +784,7 @@ function App() {
           <>
         <section className="hero">
           <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-dot" /> INDEPENDENT LAUNCHPAD ON ELYSIUM</div>
+            <div className="eyebrow"><span className="eyebrow-dot" /> TRAX · INDEPENDENT LAUNCHPAD ON ELYSIUM</div>
             <h1>Launch on Elysium.<br /><span>Pair with what matters.</span></h1>
             <p className="hero-description">
               Create a token on Montra and pair it with HYPE, BLOB, MONTRA, tokenized stocks,
@@ -811,8 +811,8 @@ function App() {
             <div className="visual-orbit orbit-one" />
             <div className="visual-orbit orbit-two" />
             <div className="visual-core">
-              <img className="core-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" />
-              <span className="core-caption">STRATEGY / 001</span>
+              <img className="core-logo" src="/trax-logo.png" alt="TRAX" />
+              <span className="core-caption">TRAX / 001</span>
             </div>
             <div className="float-card card-top">
               <span className="mini-label">NETWORK</span>
@@ -853,8 +853,8 @@ function App() {
         </section>
 
         <section className="about-section" id="about">
-          <div className="about-mark"><img className="about-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /></div>
-          <div><div className="eyebrow">BUILT FOR ELYSIUM</div><h2>Independent interface.<br />Montra-native launch flow.</h2><p>Montra Strategy is an independent builder project. It is not an official Montra product or endorsement.</p></div>
+          <div className="about-mark"><img className="about-logo" src="/trax-logo.png" alt="TRAX" /></div>
+          <div><div className="eyebrow">BUILT FOR ELYSIUM</div><h2>Independent interface.<br />Montra-native launch flow.</h2><p>TRAX is an independent builder project, powered by Montra. It is not an official Montra product or endorsement.</p></div>
           <a href="https://montramarkets.xyz/docs/build" target="_blank" rel="noreferrer" className="round-link" aria-label="Read Montra builder docs"><ArrowUpRight size={20} /></a>
         </section>
           </>
@@ -977,8 +977,8 @@ function App() {
 
       <footer className="footer">
         <div className="footer-brand">
-          <a className="brand" href="#markets"><img className="brand-logo" src="https://i.imgur.com/4SS7yl4.png" alt="Montra Strategy" /><span>MONTRA <b>STRATEGY</b></span></a>
-          <p>Independent builder project on Elysium. Not an official Montra product. Always simulate before you sign.</p>
+          <a className="brand" href="#markets" aria-label="TRAX markets"><img className="brand-logo" src="/trax-logo.png" alt="TRAX" /><span className="brand-word" aria-label="TRAX">TRΛX</span></a>
+          <p>TRAX — independent builder project on Elysium, powered by Montra. Not an official Montra product. Always simulate before you sign.</p>
         </div>
         <nav className="footer-links" aria-label="Footer">
           <a href="#create">Create token</a>
