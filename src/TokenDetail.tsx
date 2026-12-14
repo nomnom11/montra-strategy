@@ -651,7 +651,7 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
           address,
           shareBps: Number(detail.splitter?.shares?.[i] ?? 0),
           tag: address.toLowerCase() === PLATFORM_WALLET
-            ? "Montra Strategy platform"
+            ? "TRAX platform"
             : detail.creator && address.toLowerCase() === detail.creator.toLowerCase()
               ? "creator"
               : undefined
@@ -842,7 +842,7 @@ function MarketDataPanels({ detail }: { detail: Detail }) {
       ? detail.splitter.recipients.map((address, i) => ({
           address,
           shareBps: Number(detail.splitter?.shares?.[i] ?? 0),
-          tag: address.toLowerCase() === PLATFORM_WALLET ? "Montra Strategy platform" : "creator"
+          tag: address.toLowerCase() === PLATFORM_WALLET ? "TRAX platform" : "creator"
         }))
       : null;
 
