@@ -112,8 +112,8 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
   const [moving, setMoving] = useState<ApiToken[]>([]);
   const [liveTrades, setLiveTrades] = useState<LiveTrade[]>([]);
   const sparkCache = useRef<Record<string, number[]>>({});
-  // Not official badge: only tokens named TRAX that were launched through
-  // this website (verified via the platform fee split on token detail).
+  // Not official badge: any token named TRAX not launched by the official
+  // TRAX deployer wallet, wherever it was launched.
   const notOfficialBadges = useTraxNotOfficialBadges([
     ...tokens,
     ...moving,
