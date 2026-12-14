@@ -9,6 +9,8 @@ import DocsPage from "./DocsPage";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
 import {
   NotOfficialBadge,
+  TRAX_CREATOR_FEE_SHARE_BPS,
+  TRAX_PLATFORM_FEE_SHARE_BPS,
   TRAX_PLATFORM_WALLET,
   isOfficialTraxDeployer,
   isTraxNamed
@@ -159,7 +161,7 @@ function parseRoute(hash: string): Route {
 }
 
 // Platform stats: OUR numbers only — tokens launched through Montra
-// Strategy (splitter fee recipients include the platform wallet, 90/10).
+// TRAX (splitter fee recipients include the platform wallet; new launches 99/1).
 // Seeded with the 7 platform launches verified on-chain 14 Dec 2026 so
 // first paint is instant; an incremental splitter-init log scan from the
 // seed block (cached in localStorage) picks up new launches in background.
@@ -277,7 +279,7 @@ function PlatformStats() {
   const cells = stats
     ? [
         { label: "Volume 24h", value: usd(stats.volume24hUsd), sub: "platform launches" },
-        { label: "Creator & platform fees", value: usd(stats.feesGeneratedUsd), sub: `${usd(stats.feesClaimedUsd)} claimed · 90/10 split` },
+        { label: "Creator & platform fees", value: usd(stats.feesGeneratedUsd), sub: `${usd(stats.feesClaimedUsd)} claimed · creator/platform split` },
         { label: "Tokens launched", value: String(stats.tokens), sub: "via TRAX" },
         { label: "Trades", value: stats.trades.toLocaleString("en-US"), sub: "all time · platform tokens" },
       ]
@@ -578,10 +580,10 @@ function App() {
       configId: 0n,
       supply: 0n,
       salt,
-      // Platform split: 10% of creator fees to the montra-strategy
-      // platform wallet, 90% stays with the launching creator.
+      // Platform split: 1% of creator fees to the TRAX platform wallet,
+      // 99% stays with the launching creator.
       feeRecipients: [walletAddress as Address, TRAX_PLATFORM_WALLET as Address],
-      feeShares: [9000, 1000],
+      feeShares: [TRAX_CREATOR_FEE_SHARE_BPS, TRAX_PLATFORM_FEE_SHARE_BPS],
       firstBuyAmount,
       firstBuyMinOut: 0n,
       permit: {
