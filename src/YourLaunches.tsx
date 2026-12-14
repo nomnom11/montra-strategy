@@ -29,6 +29,7 @@ type ApiToken = {
   holders?: number;
   launchedAt?: number;
   recipientKind?: string;
+  creator?: string;
 };
 
 type Props = {
@@ -144,6 +145,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
       address: t.address,
       name: t.name,
       symbol: t.symbol,
+      creator: t.creator,
       launchedViaTrax:
         notOfficialBadges.has(t.address.toLowerCase()) ||
         localLaunchAddresses.has(t.address.toLowerCase())
@@ -210,7 +212,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 </div>
                 <div className="launch-card-title">
                   <strong>{l.name || "Unnamed token"}</strong>
-                  <span>${l.symbol} · pair {l.quote}{shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, launchedViaTrax: true }) ? <> <NotOfficialBadge compact /></> : null}</span>
+                  <span>${l.symbol} · pair {l.quote}{shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, creator: l.creator || walletAddress, launchedViaTrax: true }) ? <> <NotOfficialBadge compact /></> : null}</span>
                 </div>
                 <span className="launch-badge indexing">INDEXING</span>
               </div>
@@ -226,7 +228,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                   onClick={() => onSwap?.({
                     address: l.token, symbol: l.symbol, name: l.name,
                     logo: imageSrc(l.image), quoteSymbol: l.quote,
-                    notOfficial: shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, launchedViaTrax: true })
+                    notOfficial: shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, creator: l.creator || walletAddress, launchedViaTrax: true })
                   })}
                 >
                   <ArrowDownUp size={13} /> Swap
