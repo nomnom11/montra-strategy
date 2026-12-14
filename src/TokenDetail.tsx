@@ -1042,6 +1042,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
         address: detail.address,
         name: detail.name,
         symbol: detail.symbol,
+        creator: detail.creator,
         launchedViaTrax: splitterLaunchedViaTrax(detail.splitter)
       })
     : false;
