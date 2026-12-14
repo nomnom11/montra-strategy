@@ -12,6 +12,11 @@ import {
   shouldShowTraxNotOfficialBadge,
   splitterLaunchedViaTrax
 } from "./traxBadge";
+import {
+  getClaimedRecord,
+  saveClaimedRecord,
+  type ClaimedRecord
+} from "./claimedStatus";
 
 // Token detail page (#token/<address>), Montra-style layout in our design
 // system. Every number comes from the Montra API token detail + candles
@@ -580,11 +585,19 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
   const quoteSymbol = detail.quote?.symbol ?? "HYPE";
   const quoteUsd = num(detail.quote?.usd);
   const claimed = BigInt(detail.stats?.creatorClaimed ?? "0");
+  const creatorFees = BigInt(detail.stats?.creatorFees ?? "0");
+  const [claimedRecord, setClaimedRecord] = useState<ClaimedRecord | null>(null);
   const [claimable, setClaimable] = useState<bigint | null>(null);
   const [claiming, setClaiming] = useState(false);
   const [status, setStatus] = useState("");
   const [txHash, setTxHash] = useState("");
   const [copiedAddr, setCopiedAddr] = useState("");
+
+  useEffect(() => {
+    setClaimedRecord(
+      walletAddress ? getClaimedRecord(walletAddress, detail.address, "fees") ?? null : null
+    );
+  }, [walletAddress, detail.address]);
 
   useEffect(() => {
     let cancelled = false;
@@ -679,7 +692,17 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
   const myClaimable = claimable !== null && myShare
     ? (claimable * BigInt(myShare.shareBps)) / 10000n
     : 0n;
-  const canClaim = kind !== "holders" && !!myShare && myClaimable > 0n;
+  // Claimed state: this wallet already claimed and no new fees have accrued
+  // beyond the claim-time baseline (or the API shows fees fully claimed).
+  let baselineFees = 0n;
+  try { baselineFees = BigInt(claimedRecord?.baselineFees ?? "0"); } catch { baselineFees = 0n; }
+  const claimedStatus = kind !== "holders" && !!myShare && claimable !== null && (
+    claimedRecord
+      ? claimable === 0n || creatorFees <= baselineFees
+      : claimable === 0n && claimed > 0n
+  );
+  const canClaim = kind !== "holders" && !!myShare && myClaimable > 0n && !claimedStatus;
+  const displayClaimable = claimedStatus ? 0n : claimable;
 
   const handleClaim = async () => {
     if (!walletAddress) { onConnect(); return; }
@@ -694,6 +717,16 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
         walletAddress,
         getProvider
       });
+      const record: ClaimedRecord = {
+        amount: myClaimable.toString(),
+        baselineFees: creatorFees.toString(),
+        baselineClaimed: claimed.toString(),
+        baselineTotalClaimable: (claimable ?? 0n).toString(),
+        at: Date.now(),
+        tx: hash
+      };
+      saveClaimedRecord(walletAddress, detail.address, "fees", record);
+      setClaimedRecord(record);
       setTxHash(hash);
       setStatus(`Claimed ${fmt(myClaimable)}.`);
       onClaimed();
@@ -738,7 +771,7 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
         recipients.map((r) => (
           <div className="creator-fees-row sub" key={`share-${r.address}`}>
             <span>Claimable · {shortAddr(r.address)}</span>
-            <b>{fmt((claimable * BigInt(r.shareBps)) / 10000n)}</b>
+            <b>{fmt(((displayClaimable ?? 0n) * BigInt(r.shareBps)) / 10000n)}</b>
           </div>
         ))
       )}
@@ -752,11 +785,15 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
       </div>
       <div className="creator-fees-row">
         <span>Claimable now</span>
-        <b>{fmt(claimable)}</b>
+        <b>{fmt(displayClaimable)}</b>
       </div>
       {canClaim ? (
         <button className="primary-button creator-fees-claim" onClick={handleClaim} disabled={claiming}>
           {claiming ? "Claiming…" : `Claim ${fmt(myClaimable)}`}
+        </button>
+      ) : claimedStatus ? (
+        <button className="primary-button creator-fees-claim claimed-button" disabled>
+          Claimed ✓
         </button>
       ) : (
         <p className="creator-fees-note">
