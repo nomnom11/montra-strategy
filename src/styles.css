@@ -486,6 +486,32 @@ img { max-width: 100%; }
 }
 .round-link:hover { transform: translateY(-2px) rotate(6deg); }
 
+/* ---------- Not official badge (TRAX-named third-party launches) ---------- */
+.not-official-badge {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+  color: var(--warn); background: rgba(255,212,121,0.1);
+  border: 1px solid rgba(255,212,121,0.45);
+  font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+  letter-spacing: 0.04em; line-height: 1.25; vertical-align: middle;
+}
+.not-official-badge.compact { padding: 2px 6px; font-size: 9px; }
+.markets-token-text strong .not-official-badge,
+.detail-title h2 .not-official-badge,
+.preview-title .not-official-badge,
+.swap-modal-head h3 .not-official-badge { margin-left: 8px; }
+.detail-title h2 .not-official-badge { transform: translateY(-3px); }
+.markets-live-row .not-official-badge { flex: none; }
+.not-official-warning {
+  display: flex; align-items: flex-start; gap: 11px;
+  margin: 0 0 22px; padding: 15px 17px; border-radius: 15px;
+  color: #ffe3a3; background: rgba(255,212,121,0.08);
+  border: 1px solid rgba(255,212,121,0.42);
+  font-size: 13.5px; line-height: 1.62;
+}
+.not-official-warning svg { flex: none; margin-top: 2px; color: var(--warn); }
+.not-official-warning b { color: var(--warn); }
+
 /* ---------- Explore + Your launches cards ---------- */
 .explore-tabs { display: flex; gap: 10px; align-items: center; margin-bottom: 26px; flex-wrap: wrap; }
 .explore-tab {
