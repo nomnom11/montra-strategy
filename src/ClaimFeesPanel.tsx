@@ -23,7 +23,12 @@ import { quoteLogo } from "./quoteLogos";
 //   permissionless and pays every recipient their share. Simulated on the
 //   Blobcat/BLOB splitter: returns 660000000000000 = creatorFees, callable
 //   from any address. This is how the platform wallet (10%) gets paid.
-// - recipientKind "holders": fees stream to holders, not directly claimable.
+// - recipientKind "holders": creator fees stream to holders pro rata over
+//   one hour. Holders claim on the token contract itself: earned(wallet)
+//   view + claimRewards() (selector 0x372500ab, verified against a real
+//   JPEGOLD holder claim tx). If fees are waiting to stream, anyone can
+//   start the stream with token.distribute() (0xe4fc6b6d); simulated on
+//   JPEGOLD: earned 0, distribute returns 0 when nothing is waiting.
 //
 // Discovery: the Montra API indexes tokens by creator only, NOT by fee
 // recipient. Splitter tokens where a wallet is a recipient (e.g. the
@@ -55,6 +60,12 @@ const splitterAbi = parseAbi([
   "function token() view returns (address)",
   "function owed(address) view returns (uint256)"
 ]);
+const holderAbi = parseAbi([
+  "function earned(address) view returns (uint256)",
+  "function claimRewards() returns (uint256)",
+  "function distribute() returns (uint256)",
+  "function balanceOf(address) view returns (uint256)"
+]);
 
 type FeeRow = {
   token: string;
@@ -70,6 +81,9 @@ type FeeRow = {
   shareBps: number; // 10000 = 100%
   claimable: bigint; // this wallet's share, in quote currency raw units
   totalClaimable: bigint; // whole pool creator fees unclaimed
+  holderEarned?: bigint; // holders kind: rewards this wallet can claim now
+  holderWaiting?: bigint; // holders kind: fees waiting to start streaming
+  holderBalance?: bigint; // holders kind: token balance of this wallet
 };
 
 type SplitterHit = { splitter: string; poolId: string; shareBps: number };
@@ -150,7 +164,7 @@ async function fetchTokenDetail(address: string): Promise<Record<string, unknown
   }
 }
 
-function rowFromDetail(detail: Record<string, unknown>, wallet: string): FeeRow | null {
+function rowFromDetail(detail: Record<string, unknown>, wallet: string, anyHolder = false): FeeRow | null {
   const stats = (detail.stats ?? {}) as Record<string, string>;
   const quote = (detail.quote ?? {}) as Record<string, unknown>;
   const kind = String(detail.recipientKind ?? "");
@@ -187,7 +201,7 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string): FeeRow 
     };
   }
   if (kind === "holders") {
-    if (String(detail.creator ?? "").toLowerCase() !== wallet.toLowerCase()) return null;
+    if (!anyHolder && String(detail.creator ?? "").toLowerCase() !== wallet.toLowerCase()) return null;
     return { ...base, kind, shareBps: 0, claimable: 0n };
   }
   return null;
@@ -218,6 +232,47 @@ export async function executeFeeClaim(args: {
   return hash;
 }
 
+async function enrichHolderRow(row: FeeRow, wallet: string): Promise<FeeRow> {
+  try {
+    const [earned, balance, waiting] = await Promise.all([
+      publicClient.readContract({ address: row.token as Address, abi: holderAbi, functionName: "earned", args: [wallet as Address] }),
+      publicClient.readContract({ address: row.token as Address, abi: holderAbi, functionName: "balanceOf", args: [wallet as Address] }),
+      publicClient.simulateContract({ address: row.token as Address, abi: holderAbi, functionName: "distribute", account: wallet as Address })
+        .then((r) => r.result as bigint).catch(() => 0n)
+    ]);
+    row.holderEarned = earned as bigint;
+    row.holderBalance = balance as bigint;
+    row.holderWaiting = waiting;
+  } catch { /* leave undefined; card shows a checking state */ }
+  return row;
+}
+
+// Holder-rewards execution: claimRewards() pays this wallet its streamed
+// share; distribute() starts the one-hour stream for waiting fees.
+// Simulation first — failure means no wallet prompt.
+export async function executeHolderAction(args: {
+  action: "claim" | "distribute";
+  token: string;
+  walletAddress: string;
+  getProvider: Props["getProvider"];
+}): Promise<string> {
+  const provider = args.getProvider();
+  if (!provider) throw new Error("Wallet not found.");
+  const walletClient = createWalletClient({ chain: elysium, transport: custom(provider as never) });
+  const chainId = await walletClient.getChainId();
+  if (chainId !== 99901) throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
+  const call = {
+    address: args.token as Address, abi: holderAbi,
+    functionName: args.action === "claim" ? "claimRewards" as const : "distribute" as const,
+    args: [] as const
+  };
+  await publicClient.simulateContract({ ...call, account: args.walletAddress as Address } as never);
+  const hash = await walletClient.writeContract({ ...call, account: args.walletAddress as Address } as never);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("The transaction failed on-chain.");
+  return hash;
+}
+
 export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, onSwap }: Props & { onSwap?: (target: SwapTarget) => void }) {
   const [rows, setRows] = useState<FeeRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -227,6 +282,9 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
   const [txHash, setTxHash] = useState("");
   const [claiming, setClaiming] = useState<string>(""); // token address or "all"
   const [reloadTick, setReloadTick] = useState(0);
+  const [holderQuery, setHolderQuery] = useState("");
+  const [holderRow, setHolderRow] = useState<FeeRow | null>(null);
+  const [holderChecking, setHolderChecking] = useState(false);
 
   const load = useCallback(async () => {
     if (!walletAddress) { setRows([]); return; }
@@ -264,6 +322,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
         .map((d) => (d ? rowFromDetail(d, walletAddress) : null))
         .filter((r): r is FeeRow => r !== null)
         .sort((a, b) => (b.claimable > a.claimable ? 1 : b.claimable < a.claimable ? -1 : 0));
+      await Promise.all(next.filter((r) => r.kind === "holders").map((r) => enrichHolderRow(r, walletAddress)));
       setRows(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load creator fees.");
@@ -340,6 +399,120 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
     }
   };
 
+  const handleHolderAction = async (row: FeeRow, action: "claim" | "distribute") => {
+    if (!walletAddress) { onConnect(); return; }
+    setClaiming(row.token);
+    setTxHash("");
+    setStatus(action === "claim"
+      ? `Claiming holder rewards from $${row.symbol}…`
+      : `Starting the rewards stream for $${row.symbol}…`);
+    try {
+      const hash = await executeHolderAction({ action, token: row.token, walletAddress, getProvider });
+      setTxHash(hash);
+      setStatus(action === "claim"
+        ? `Claimed ${fmtAmount(row.holderEarned ?? 0n, row.quoteDecimals)} ${row.quoteSymbol} holder rewards from $${row.symbol}.`
+        : `Rewards stream started for $${row.symbol}. Rewards unlock over the next hour — claim them here as they accrue.`);
+      setReloadTick((n) => n + 1);
+      if (holderRow?.token === row.token) void checkHolderToken(row.token);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Transaction failed.";
+      setStatus(/user rejected|denied/i.test(message)
+        ? "Cancelled in wallet — nothing was sent."
+        : `Couldn't execute. Nothing was sent. (${message.slice(0, 140)})`);
+    } finally {
+      setClaiming("");
+    }
+  };
+
+  const checkHolderToken = async (addressRaw?: string) => {
+    const address = (addressRaw ?? holderQuery).trim();
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      setStatus("Paste a valid token contract address (0x…) to check holder rewards.");
+      return;
+    }
+    if (!walletAddress) { onConnect(); return; }
+    setHolderChecking(true);
+    try {
+      const detail = await fetchTokenDetail(address);
+      const row = detail ? rowFromDetail(detail, walletAddress, true) : null;
+      if (!row || row.kind !== "holders") {
+        setHolderRow(null);
+        setStatus(detail
+          ? "That token does not route creator fees to holders, so there are no holder rewards to claim."
+          : "Token not found on Montra. Check the contract address.");
+        return;
+      }
+      await enrichHolderRow(row, walletAddress);
+      setHolderRow(row);
+      setStatus("");
+    } finally {
+      setHolderChecking(false);
+    }
+  };
+
+  const holderCard = (r: FeeRow) => (
+    <article className="launch-card clickable" key={r.token} onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input")) window.location.hash = `token/${r.token}`; }}>
+      <div className="launch-card-top">
+        <div className="launch-avatar">
+          {r.imageUrl
+            ? <img src={r.imageUrl} alt={r.symbol} loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+            : Array.from(r.symbol || "?")[0]}
+        </div>
+        <div className="launch-card-title">
+          <strong>{r.name}</strong>
+          <span>
+            ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
+          </span>
+        </div>
+        <span className="launch-badge">HOLDERS</span>
+      </div>
+      <div className="launch-card-meta">
+        <span>
+          Your holder rewards <b>{fmtAmount(r.holderEarned ?? 0n, r.quoteDecimals)} {r.quoteSymbol}</b>
+          {(r.holderWaiting ?? 0n) > 0n
+            ? ` · ${fmtAmount(r.holderWaiting ?? 0n, r.quoteDecimals)} ${r.quoteSymbol} waiting to stream`
+            : ""}
+          {(r.holderBalance ?? 0n) === 0n
+            ? " · this wallet holds none of this token"
+            : ""}
+        </span>
+      </div>
+      <div className="launch-card-actions">
+        <a href={`https://montramarkets.xyz/token/${r.token}`} target="_blank" rel="noreferrer">
+          View on Montra <ArrowUpRight size={13} />
+        </a>
+        <button
+          className="swap-card-button"
+          onClick={() => onSwap?.({
+            address: r.token, symbol: r.symbol, name: r.name, logo: r.imageUrl,
+            quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress
+          })}
+        >
+          <ArrowDownUp size={13} /> Swap
+        </button>
+        {(r.holderEarned ?? 0n) > 0n ? (
+          <button
+            className="primary-button claim-button"
+            onClick={() => handleHolderAction(r, "claim")}
+            disabled={claiming !== ""}
+          >
+            {claiming === r.token ? "Claiming…" : `Claim ${fmtAmount(r.holderEarned ?? 0n, r.quoteDecimals)} ${r.quoteSymbol}`}
+          </button>
+        ) : (r.holderWaiting ?? 0n) > 0n ? (
+          <button
+            className="primary-button claim-button"
+            onClick={() => handleHolderAction(r, "distribute")}
+            disabled={claiming !== ""}
+          >
+            {claiming === r.token ? "Starting…" : "Start rewards stream"}
+          </button>
+        ) : (
+          <button className="primary-button claim-button" disabled>Nothing to claim yet</button>
+        )}
+      </div>
+    </article>
+  );
+
   return (
     <section className="launches-section" id="claim-fees">
       <div className="section-heading">
@@ -407,7 +580,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
             </p>
           ) : null}
           <div className="launches-grid">
-            {rows.map((r) => (
+            {rows.map((r) => r.kind === "holders" ? holderCard(r) : (
               <article className="launch-card clickable" key={r.token} onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a")) window.location.hash = `token/${r.token}`; }}>
                 <div className="launch-card-top">
                   <div className="launch-avatar">
@@ -422,12 +595,10 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                       {r.kind === "splitter" ? ` · your share ${r.shareBps / 100}%` : ""}
                     </span>
                   </div>
-                  <span className="launch-badge">{r.kind === "holders" ? "HOLDERS" : "FEES"}</span>
+                  <span className="launch-badge">FEES</span>
                 </div>
                 <div className="launch-card-meta">
-                  {r.kind === "holders" ? (
-                    <span>Creator fees stream to holders — not directly claimable.</span>
-                  ) : (
+                  {(
                     <span>
                       Claimable <b>{fmtAmount(r.claimable, r.quoteDecimals)} {r.quoteSymbol}</b>
                       {r.kind === "splitter"
@@ -449,7 +620,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                   >
                     <ArrowDownUp size={13} /> Swap
                   </button>
-                  {r.kind !== "holders" ? (
+                  {(
                     <button
                       className="primary-button claim-button"
                       onClick={() => handleClaim(r)}
@@ -461,7 +632,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                           ? "Nothing to claim"
                           : `Claim ${fmtAmount(r.claimable, r.quoteDecimals)} ${r.quoteSymbol}`}
                     </button>
-                  ) : null}
+                  )}
                 </div>
               </article>
             ))}
@@ -472,6 +643,27 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
               receive a fee split and it will appear here.
             </p>
           ) : null}
+          <div className="holder-checker">
+            <h3>Claim holder rewards</h3>
+            <p>
+              Some tokens stream creator fees to their holders instead of the
+              creator. Paste a token contract address to check what this
+              wallet can claim.
+            </p>
+            <div className="holder-checker-row">
+              <input
+                value={holderQuery}
+                onChange={(e) => setHolderQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void checkHolderToken(); }}
+                placeholder="Token contract address 0x…"
+                spellCheck={false}
+              />
+              <button className="primary-button" onClick={() => void checkHolderToken()} disabled={holderChecking}>
+                {holderChecking ? "Checking…" : "Check rewards"}
+              </button>
+            </div>
+            {holderRow ? <div className="launches-grid">{holderCard(holderRow)}</div> : null}
+          </div>
         </>
       )}
     </section>
