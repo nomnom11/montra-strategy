@@ -3,6 +3,7 @@ import { ArrowDownUp, Check, Copy, LayoutGrid, List, RefreshCw, Search } from "l
 import type { SwapTarget } from "./SwapPanel";
 import { SUPPORTED_QUOTES } from "./LaunchConfigPanel";
 import { quoteLogo } from "./quoteLogos";
+import { NotOfficialBadge, useTraxNotOfficialBadges } from "./traxBadge";
 
 // Markets table (Montra-style), all data live from the Montra API:
 // /api/tokens?sort|stage|route|quote|search&page&limit, /candles for
@@ -110,6 +111,15 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
   const [moving, setMoving] = useState<ApiToken[]>([]);
   const [liveTrades, setLiveTrades] = useState<LiveTrade[]>([]);
   const sparkCache = useRef<Record<string, number[]>>({});
+  // Not official badge: only tokens named TRAX that were launched through
+  // this website (verified via the platform fee split on token detail).
+  const notOfficialBadges = useTraxNotOfficialBadges([
+    ...tokens,
+    ...moving,
+    ...liveTrades.map((x) => ({ address: x.tokenAddress, symbol: x.tokenSymbol }))
+  ]);
+  const isNotOfficial = (address: string) =>
+    notOfficialBadges.has(address.toLowerCase());
 
   useEffect(() => {
     const id = window.setTimeout(() => setDebouncedSearch(search.trim()), 400);
@@ -422,7 +432,8 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
       className="swap-card-button"
       onClick={() => onSwap?.({
         address: t.address, symbol: t.symbol, name: t.name, logo: t.imageUrl,
-        quoteSymbol: t.quote?.symbol, quoteAddress: t.quote?.address
+        quoteSymbol: t.quote?.symbol, quoteAddress: t.quote?.address,
+        notOfficial: isNotOfficial(t.address)
       })}
     >
       <ArrowDownUp size={13} /> Swap
@@ -579,7 +590,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
                     {avatar(t)}
                     <div className="launch-card-title">
                       <strong>{t.name || "Unnamed token"}</strong>
-                      <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}</span>
+                      <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}{isNotOfficial(t.address) ? <> <NotOfficialBadge compact /></> : null}</span>
                     </div>
                     {typeof t.change24hPct === "number" && Number.isFinite(t.change24hPct) && (
                       <span className={t.change24hPct >= 0 ? "change-badge up" : "change-badge down"}>
@@ -618,7 +629,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
                         <span className="markets-token">
                           {avatar(t)}
                           <span className="markets-token-text">
-                            <strong>{t.name || "Unnamed token"} <small>${t.symbol}</small></strong>
+                            <strong>{t.name || "Unnamed token"} <small>${t.symbol}</small>{isNotOfficial(t.address) ? <NotOfficialBadge compact /> : null}</strong>
                             <small>{[ago(t.launchedAt), feeNote(t)].filter(Boolean).join(" · ")}</small>
                           </span>
                         </span>
@@ -663,6 +674,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
                     <small>
                       {usd(t.volume1hUsd)} last hour
                       {typeof t.traders1h === "number" ? ` · ${t.traders1h} traders` : ""}
+                      {isNotOfficial(t.address) ? <> <NotOfficialBadge compact /></> : null}
                     </small>
                   </span>
                   <b className={typeof t.change24hPct === "number" && t.change24hPct < 0 ? "detail-down" : "detail-up"}>
@@ -682,6 +694,7 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
                   <b className={x.isBuy ? "detail-up" : "detail-down"}>{x.isBuy ? "Buy" : "Sell"}</b>
                   {x.imageUrl ? <img className="markets-live-logo" src={x.imageUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}
                   <span>${x.tokenSymbol}</span>
+                  {isNotOfficial(x.tokenAddress) ? <NotOfficialBadge compact /> : null}
                   <span className="markets-live-amount">{usd(x.usdValue)}</span>
                   <small>{ago(x.t)}</small>
                 </a>
