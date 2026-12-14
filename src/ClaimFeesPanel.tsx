@@ -90,6 +90,7 @@ type FeeRow = {
   holderWaiting?: bigint; // holders kind: fees waiting to start streaming
   holderBalance?: bigint; // holders kind: token balance of this wallet
   launchedViaTrax: boolean; // platform 90/10 fee split fingerprint
+  creator: string;
 };
 
 type SplitterHit = { splitter: string; poolId: string; shareBps: number };
@@ -186,7 +187,8 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string, anyHolde
     quoteAddress: typeof quote.address === "string" ? quote.address : undefined,
     quoteDecimals: typeof quote.decimals === "number" ? quote.decimals : 18,
     totalClaimable: totalClaimable > 0n ? totalClaimable : 0n,
-    launchedViaTrax: detailLaunchedViaTrax(detail)
+    launchedViaTrax: detailLaunchedViaTrax(detail),
+    creator: String(detail.creator ?? "")
   };
   if (kind === "creator" || kind === "wallet") {
     if (String(detail.recipient ?? "").toLowerCase() !== wallet.toLowerCase()) return null;
@@ -469,7 +471,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           <strong>{r.name}</strong>
           <span>
             ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
-            {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
+            {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
           </span>
         </div>
         <span className="launch-badge">HOLDERS</span>
@@ -494,7 +496,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           onClick={() => onSwap?.({
             address: r.token, symbol: r.symbol, name: r.name, logo: r.imageUrl,
             quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress,
-            notOfficial: shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax })
+            notOfficial: shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax })
           })}
         >
           <ArrowDownUp size={13} /> Swap
@@ -602,7 +604,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                     <span>
                       ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
                       {r.kind === "splitter" ? ` · your share ${r.shareBps / 100}%` : ""}
-                      {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
+                      {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
                     </span>
                   </div>
                   <span className="launch-badge">FEES</span>
@@ -626,7 +628,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                     onClick={() => onSwap?.({
                       address: r.token, symbol: r.symbol, name: r.name, logo: r.imageUrl,
                       quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress,
-                      notOfficial: shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax })
+                      notOfficial: shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax })
                     })}
                   >
                     <ArrowDownUp size={13} /> Swap
