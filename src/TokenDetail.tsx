@@ -1027,14 +1027,15 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
         const res = await fetch(`${API}/api/tokens/${address.toLowerCase()}`);
         if (!res.ok) throw new Error(`Montra API error ${res.status}.`);
         const d = (await res.json()) as Detail;
-        if (!cancelled) setDetail(d);
+        if (!cancelled) { setDetail(d); setError(""); }
       } catch (err) {
         if (!cancelled && initial) setError(err instanceof Error ? err.message : "Could not load this token.");
       }
     };
     void load(true);
     // Keep stats + creator fees fresh; pause while the tab is hidden.
-    const poll = window.setInterval(() => { if (!document.hidden) void load(false); }, 20000);
+    // 5s poll so a just-launched token appears as soon as Montra indexes it.
+    const poll = window.setInterval(() => { if (!document.hidden) void load(false); }, 5000);
     const onVisible = () => { if (!document.hidden) void load(false); };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
