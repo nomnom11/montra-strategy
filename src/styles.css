@@ -799,6 +799,11 @@ img { max-width: 100%; }
 .claim-status a { display: inline-flex; align-items: center; gap: 3px; }
 .claim-button { padding: 10px 16px; border-radius: 12px; }
 .claim-button:disabled { opacity: 0.45; cursor: default; transform: none; }
+.claim-button.claimed-button:disabled, .creator-fees-claim.claimed-button:disabled {
+  opacity: 1; cursor: default; transform: none;
+  color: var(--mint-2); background: rgba(23,217,174,0.12);
+  border: 1px solid rgba(23,217,174,0.45); box-shadow: none;
+}
 
 /* Per-token Swap button + modal */
 .swap-card-button {
