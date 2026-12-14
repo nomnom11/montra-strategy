@@ -7,7 +7,12 @@ import ClaimFeesPanel from "./ClaimFeesPanel";
 import TokenDetail from "./TokenDetail";
 import DocsPage from "./DocsPage";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
-import { NotOfficialBadge, TRAX_PLATFORM_WALLET, isTraxNamed } from "./traxBadge";
+import {
+  NotOfficialBadge,
+  TRAX_PLATFORM_WALLET,
+  isOfficialTraxDeployer,
+  isTraxNamed
+} from "./traxBadge";
 import { createPublicClient, createWalletClient, custom, defineChain, http, parseAbi, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExecution";
@@ -975,7 +980,7 @@ function App() {
                     <span className="summary-chip">Anti-snipe <b>{launchConfig.windowLabel}</b></span>
                     <span className="summary-chip">First buy <b>{firstBuyInput.trim() || "0"} {launchConfig.quote}</b></span>
                     <span className="summary-chip">Platform <b>10% of creator fees</b></span>
-                    {isTraxNamed(form.name, form.symbol) ? (
+                    {isTraxNamed(form.name, form.symbol) && !isOfficialTraxDeployer(walletAddress) ? (
                       <span className="summary-chip"><NotOfficialBadge compact /> badge will be shown for this token</span>
                     ) : null}
                   </div>
@@ -1005,7 +1010,7 @@ function App() {
           <div className="preview-card">
             <div className="token-avatar">{logoPreview ? <img src={logoPreview} alt="Token logo preview" /> : form.symbol ? Array.from(form.symbol)[0] : "?"}</div>
             <div className="preview-main">
-              <div className="preview-title">{form.name || "Your token name"} <span>{form.symbol ? `$${form.symbol}` : "$SYMBOL"}</span>{isTraxNamed(form.name, form.symbol) ? <NotOfficialBadge /> : null}</div>
+              <div className="preview-title">{form.name || "Your token name"} <span>{form.symbol ? `$${form.symbol}` : "$SYMBOL"}</span>{isTraxNamed(form.name, form.symbol) && !isOfficialTraxDeployer(walletAddress) ? <NotOfficialBadge /> : null}</div>
               <p>{form.description || "Your project description will appear here once you add it in Token Studio."}</p>
               <div className="preview-meta"><span>Network · Elysium</span><span>Pair · {launchConfig?.quote ?? "—"}</span><span>Supply · {launchConfig?.supply ?? "—"}</span><span>Fee · {launchConfig?.fee ?? "—"}</span></div>
             </div>
