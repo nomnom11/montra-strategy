@@ -7,6 +7,7 @@ import ClaimFeesPanel from "./ClaimFeesPanel";
 import TokenDetail from "./TokenDetail";
 import DocsPage from "./DocsPage";
 import { uploadLogoImage, uploadMetadataJson } from "./metadata";
+import { NotOfficialBadge, TRAX_PLATFORM_WALLET, isTraxNamed } from "./traxBadge";
 import { createPublicClient, createWalletClient, custom, defineChain, http, parseAbi, type Address, type Hex } from "viem";
 import { runLaunchPreflight, type LaunchChoice, type LaunchParams } from "./LaunchPreflight";
 import { approveQuoteToken, executeLaunch, parseQuoteAmount } from "./LaunchExecution";
@@ -157,7 +158,7 @@ function parseRoute(hash: string): Route {
 // Seeded with the 7 platform launches verified on-chain 14 Dec 2026 so
 // first paint is instant; an incremental splitter-init log scan from the
 // seed block (cached in localStorage) picks up new launches in background.
-const PLATFORM_WALLET = "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7";
+const PLATFORM_WALLET = TRAX_PLATFORM_WALLET;
 const SPLITTER_INIT_TOPIC =
   "0xd5070c73182c83e7d6d77fa17c41798eed9244146e6d8da29e93de4ed64b6b4f" as Hex;
 const PLATFORM_SEED_BLOCK = 24036626n;
@@ -574,7 +575,7 @@ function App() {
       salt,
       // Platform split: 10% of creator fees to the montra-strategy
       // platform wallet, 90% stays with the launching creator.
-      feeRecipients: [walletAddress as Address, "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7" as Address],
+      feeRecipients: [walletAddress as Address, TRAX_PLATFORM_WALLET as Address],
       feeShares: [9000, 1000],
       firstBuyAmount,
       firstBuyMinOut: 0n,
@@ -974,6 +975,9 @@ function App() {
                     <span className="summary-chip">Anti-snipe <b>{launchConfig.windowLabel}</b></span>
                     <span className="summary-chip">First buy <b>{firstBuyInput.trim() || "0"} {launchConfig.quote}</b></span>
                     <span className="summary-chip">Platform <b>10% of creator fees</b></span>
+                    {isTraxNamed(form.name, form.symbol) ? (
+                      <span className="summary-chip"><NotOfficialBadge compact /> badge will be shown for this token</span>
+                    ) : null}
                   </div>
                 )}
                 {(launchStatus || approvalStatus || preflightStatus || launchedToken) && (
@@ -1001,7 +1005,7 @@ function App() {
           <div className="preview-card">
             <div className="token-avatar">{logoPreview ? <img src={logoPreview} alt="Token logo preview" /> : form.symbol ? Array.from(form.symbol)[0] : "?"}</div>
             <div className="preview-main">
-              <div className="preview-title">{form.name || "Your token name"} <span>{form.symbol ? `$${form.symbol}` : "$SYMBOL"}</span></div>
+              <div className="preview-title">{form.name || "Your token name"} <span>{form.symbol ? `$${form.symbol}` : "$SYMBOL"}</span>{isTraxNamed(form.name, form.symbol) ? <NotOfficialBadge /> : null}</div>
               <p>{form.description || "Your project description will appear here once you add it in Token Studio."}</p>
               <div className="preview-meta"><span>Network · Elysium</span><span>Pair · {launchConfig?.quote ?? "—"}</span><span>Supply · {launchConfig?.supply ?? "—"}</span><span>Fee · {launchConfig?.fee ?? "—"}</span></div>
             </div>
@@ -1069,7 +1073,7 @@ function App() {
             <div className="swap-modal-head">
               <div>
                 <div className="eyebrow">SWAP ON MONTRA POOLS</div>
-                <h3>{swapTarget.name || swapTarget.symbol} <span>${swapTarget.symbol}</span></h3>
+                <h3>{swapTarget.name || swapTarget.symbol} <span>${swapTarget.symbol}</span>{swapTarget.notOfficial ? <NotOfficialBadge /> : null}</h3>
               </div>
               <button className="swap-modal-close" onClick={() => setSwapTarget(null)} aria-label="Close swap">
                 <X size={18} />
