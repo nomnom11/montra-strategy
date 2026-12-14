@@ -9,7 +9,7 @@ Every launch, swap and claim is simulated read-only before your wallet is prompt
 the site is non-custodial and never holds keys or funds.
 
 Creator fees on tokens launched through TRAX are split automatically:
-90% to the creator, 10% to the TRAX platform wallet, disclosed on the launch form.
+99% to the creator, 1% to the TRAX platform wallet, disclosed on the launch form.
 
 Live: https://montra-strategy.vercel.app
 
