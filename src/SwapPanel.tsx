@@ -63,6 +63,7 @@ type SwapToken = {
   logo?: string;
   group: string;
   recipientKind?: string;
+  creator?: string;
   notOfficial?: boolean;
 };
 
@@ -223,7 +224,8 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
               name: t.name,
               logo: t.imageUrl,
               group: "Explore",
-              recipientKind: t.recipientKind
+              recipientKind: t.recipientKind,
+              creator: t.creator
             });
           }
         }
@@ -402,8 +404,9 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
           setPasteResult({
             address: q, symbol: d.symbol, name: d.name, logo: d.imageUrl, group: "Pasted CA",
             recipientKind: d.recipientKind,
+            creator: d.creator,
             notOfficial: shouldShowTraxNotOfficialBadge({
-              address: q, name: d.name, symbol: d.symbol,
+              address: q, name: d.name, symbol: d.symbol, creator: d.creator,
               launchedViaTrax: detailLaunchedViaTrax(d)
             })
           });
