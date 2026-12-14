@@ -682,6 +682,12 @@ function App() {
       });
       setLaunchPhase("done");
       setLaunchStatus("Token launched successfully and the contract event was verified.");
+      // Go straight to the launched token's page on the TRAX market.
+      window.setTimeout(() => {
+        if (window.location.hash === "" || window.location.hash.includes("create")) {
+          window.location.hash = `token/${result.token}`;
+        }
+      }, 1500);
     } catch (error) {
       console.error("[LAUNCH ERROR]", error);
       setLaunchPhase("error");
@@ -989,7 +995,7 @@ function App() {
                 {(launchStatus || approvalStatus || preflightStatus || launchedToken) && (
                   <div className={"launch-status" + (launchPhase === "error" ? " error" : launchPhase === "done" ? " success" : "")}>
                     {launchedToken ? (
-                      <span>✓ Launched: {launchedToken} · <a href={`https://montramarkets.xyz/token/${launchedToken}`} target="_blank" rel="noreferrer">View on Montra</a></span>
+                      <span>✓ Launched: {launchedToken} · <a href={`#token/${launchedToken}`}>View on TRAX market</a></span>
                     ) : (
                       <span>{launchStatus || approvalStatus || preflightStatus}</span>
                     )}
