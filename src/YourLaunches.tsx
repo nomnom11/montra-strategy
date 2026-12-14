@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { ArrowDownUp, ArrowUpRight, Check, Copy, Rocket, Wallet } from "lucide-react";
 import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
+import {
+  NotOfficialBadge,
+  shouldShowTraxNotOfficialBadge,
+  useTraxNotOfficialBadges
+} from "./traxBadge";
 
 export type LocalLaunch = {
   token: string;
@@ -23,6 +28,7 @@ type ApiToken = {
   marketCapUsd?: number;
   holders?: number;
   launchedAt?: number;
+  recipientKind?: string;
 };
 
 type Props = {
@@ -128,6 +134,20 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
     return () => window.clearInterval(id);
   }, [walletAddress, pending.length]);
   const total = tokens.length + pending.length;
+  // Not official badge for TRAX-named tokens launched through this site:
+  // local records are launches made here by definition; indexed tokens are
+  // verified against the platform fee split.
+  const notOfficialBadges = useTraxNotOfficialBadges(tokens);
+  const localLaunchAddresses = new Set(mine.map((l) => l.token.toLowerCase()));
+  const isNotOfficial = (t: ApiToken) =>
+    shouldShowTraxNotOfficialBadge({
+      address: t.address,
+      name: t.name,
+      symbol: t.symbol,
+      launchedViaTrax:
+        notOfficialBadges.has(t.address.toLowerCase()) ||
+        localLaunchAddresses.has(t.address.toLowerCase())
+    });
 
   const copy = async (addr: string) => {
     try {
@@ -190,7 +210,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 </div>
                 <div className="launch-card-title">
                   <strong>{l.name || "Unnamed token"}</strong>
-                  <span>${l.symbol} · pair {l.quote}</span>
+                  <span>${l.symbol} · pair {l.quote}{shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, launchedViaTrax: true }) ? <> <NotOfficialBadge compact /></> : null}</span>
                 </div>
                 <span className="launch-badge indexing">INDEXING</span>
               </div>
@@ -205,7 +225,8 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                   className="swap-card-button"
                   onClick={() => onSwap?.({
                     address: l.token, symbol: l.symbol, name: l.name,
-                    logo: imageSrc(l.image), quoteSymbol: l.quote
+                    logo: imageSrc(l.image), quoteSymbol: l.quote,
+                    notOfficial: shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, launchedViaTrax: true })
                   })}
                 >
                   <ArrowDownUp size={13} /> Swap
@@ -224,7 +245,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 </div>
                 <div className="launch-card-title">
                   <strong>{t.name || "Unnamed token"}</strong>
-                  <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}</span>
+                  <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}{isNotOfficial(t) ? <> <NotOfficialBadge compact /></> : null}</span>
                 </div>
                 <span className="launch-badge">LIVE</span>
               </div>
@@ -243,7 +264,8 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                   className="swap-card-button"
                   onClick={() => onSwap?.({
                     address: t.address, symbol: t.symbol, name: t.name, logo: t.imageUrl,
-                    quoteSymbol: t.quote?.symbol, quoteAddress: t.quote?.address
+                    quoteSymbol: t.quote?.symbol, quoteAddress: t.quote?.address,
+                    notOfficial: isNotOfficial(t)
                   })}
                 >
                   <ArrowDownUp size={13} /> Swap
