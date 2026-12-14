@@ -139,15 +139,13 @@ export default function DocsPage() {
           </p>
           <h4>What does the Not official badge mean?</h4>
           <p>
-            A token whose name or symbol is TRAX and that was launched through
-            this website by a third party carries a <b>Not official</b> badge
-            in Markets, Your launches, Claim fees and Swap, and on its token
-            page. It is not the official TRAX token. The official TRAX token,
-            launched by the official TRAX deployer wallet, does not carry this
-            badge. A TRAX-named token
-            launched somewhere else does not get this badge here, so the
-            absence of a badge is not proof of authenticity — always verify
-            contract addresses from official TRAX channels.
+            Any token whose name or symbol is TRAX and that was not launched
+            by the official TRAX deployer wallet carries a <b>Not official</b>
+            badge in Markets, Your launches, Claim fees and Swap, and on its
+            token page — wherever it was launched. It is not the official
+            TRAX token. The official TRAX token, launched by the official
+            TRAX deployer wallet, does not carry this badge. Always verify
+            contract addresses from official TRAX channels before trading.
           </p>
           <h4>Is TRAX custodial?</h4>
           <p>
