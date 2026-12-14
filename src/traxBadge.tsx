@@ -3,15 +3,12 @@ import { ShieldAlert } from "lucide-react";
 
 // TRAX impersonation badge.
 //
-// A token gets the "Not official" badge only when BOTH are true:
-//   1. its name or symbol is exactly TRAX (case-insensitive; TRΛX and
-//      $TRAX count too), and
-//   2. it was launched through this website. Every TRAX launch carries
-//      the platform fee split (creator 99% / platform wallet 1% for new
-//      launches; 90% / 10% before 14 Dec 2026), so a splitter whose
-//      recipients include the platform wallet at 100 or 1000 bps is the
-//      on-chain fingerprint of a launch made here.
-// Tokens named TRAX that were launched elsewhere are NOT badged.
+// A token gets the "Not official" badge when its name or symbol is exactly
+// TRAX (case-insensitive; TRΛX and $TRAX count too) and it was NOT launched
+// by the official TRAX deployer wallet — no matter where it was launched
+// (this website, Montra directly, or anywhere else). EL widened the rule
+// on 14 Dec 2026 after a third-party TRAX token launched outside this site
+// appeared in Markets without a badge.
 //
 // The official TRAX token has not launched yet. EL designated the wallet
 // below as its official deployer: a TRAX-named token created by that wallet
@@ -77,8 +74,8 @@ export function shouldShowTraxNotOfficialBadge(args: {
   launchedViaTrax?: boolean;
   creator?: string;
 }): boolean {
+  void args.launchedViaTrax; // launch venue no longer matters
   return (
-    args.launchedViaTrax === true &&
     isTraxNamed(args.name, args.symbol) &&
     !isOfficialTraxToken(args.address) &&
     !isOfficialTraxDeployer(args.creator)
@@ -89,7 +86,7 @@ export function NotOfficialBadge({ compact = false }: { compact?: boolean }) {
   return (
     <span
       className={compact ? "not-official-badge compact" : "not-official-badge"}
-      title="Launched through TRAX by a third party. This is not the official TRAX token."
+      title="This token uses the TRAX name but was not launched by the official TRAX deployer. It is not the official TRAX token."
     >
       <ShieldAlert size={compact ? 11 : 12} aria-hidden="true" />
       Not official
@@ -97,10 +94,10 @@ export function NotOfficialBadge({ compact = false }: { compact?: boolean }) {
   );
 }
 
-// List endpoints do not carry splitter recipients, so candidate tokens
-// (named TRAX, splitter-routed) are verified against the token detail
-// endpoint. Only exact TRAX candidates ever trigger a fetch, and results
-// are cached for the session.
+// Candidates whose creator is already known and is not the official
+// deployer are badged immediately. When the creator is unknown, the token
+// detail endpoint is checked (only exact TRAX candidates ever trigger a
+// fetch) and results are cached for the session.
 const notOfficialCache = new Map<string, boolean>();
 const notOfficialInFlight = new Map<string, Promise<boolean>>();
 
@@ -136,6 +133,18 @@ function resolveNotOfficial(address: string): Promise<boolean> {
 export function useTraxNotOfficialBadges(
   candidates: TraxBadgeCandidate[]
 ): Set<string> {
+  const immediate = new Set(
+    candidates
+      .filter(
+        (c) =>
+          c.address &&
+          isTraxNamed(c.name, c.symbol) &&
+          !!c.creator &&
+          !isOfficialTraxToken(c.address) &&
+          !isOfficialTraxDeployer(c.creator)
+      )
+      .map((c) => c.address.toLowerCase())
+  );
   const candidateKey = [
     ...new Set(
       candidates
@@ -143,23 +152,22 @@ export function useTraxNotOfficialBadges(
           (c) =>
             c.address &&
             isTraxNamed(c.name, c.symbol) &&
-            (!c.recipientKind || c.recipientKind === "splitter") &&
-            !isOfficialTraxToken(c.address) &&
-            !isOfficialTraxDeployer(c.creator)
+            !c.creator &&
+            !isOfficialTraxToken(c.address)
         )
         .map((c) => c.address.toLowerCase())
     )
   ]
     .sort()
     .join(",");
-  const [badges, setBadges] = useState<Set<string>>(new Set());
+  const [resolved, setResolved] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const addresses = candidateKey ? candidateKey.split(",") : [];
     let cancelled = false;
     const publish = () => {
       if (!cancelled) {
-        setBadges(
+        setResolved(
           new Set(addresses.filter((a) => notOfficialCache.get(a)))
         );
       }
@@ -176,5 +184,5 @@ export function useTraxNotOfficialBadges(
     };
   }, [candidateKey]);
 
-  return badges;
+  return new Set([...immediate, ...resolved]);
 }
