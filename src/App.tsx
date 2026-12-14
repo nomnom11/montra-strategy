@@ -22,11 +22,57 @@ type Eip1193Provider = {
 
 const WALLET_STORAGE_KEY = "montra-strategy.wallet.v1";
 
-function persistWallet(address: string) {
+type SavedWallet = { address: string; rdns?: string };
+
+function readSavedWallet(): SavedWallet {
   try {
-    if (address) window.localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify({ address }));
-    else window.localStorage.removeItem(WALLET_STORAGE_KEY);
+    const raw = window.localStorage.getItem(WALLET_STORAGE_KEY);
+    if (!raw) return { address: "" };
+    const parsed = JSON.parse(raw);
+    return { address: parsed.address ?? "", rdns: parsed.rdns };
+  } catch { return { address: "" }; }
+}
+
+function persistWallet(address: string, rdns?: string) {
+  try {
+    if (address) {
+      const prev = readSavedWallet();
+      window.localStorage.setItem(
+        WALLET_STORAGE_KEY,
+        JSON.stringify({ address, rdns: rdns ?? prev.rdns })
+      );
+    } else window.localStorage.removeItem(WALLET_STORAGE_KEY);
   } catch { /* storage unavailable */ }
+}
+
+// EIP-6963 provider discovery: remember WHICH wallet the user connected
+// with (rdns), so auto-reconnect asks that wallet — not whichever
+// extension happens to win window.ethereum. Asking the wrong wallet
+// returns no accounts and used to wipe persistence, forcing a manual
+// Connect after every refresh.
+type ProviderDetail = {
+  info: { uuid: string; name: string; rdns?: string };
+  provider: Eip1193Provider;
+};
+const discoveredProviders: ProviderDetail[] = [];
+let discoveryStarted = false;
+function ensureProviderDiscovery() {
+  if (discoveryStarted || typeof window === "undefined") return;
+  discoveryStarted = true;
+  window.addEventListener("eip6963:announceProvider", (event: Event) => {
+    const detail = (event as CustomEvent<ProviderDetail>).detail;
+    if (detail?.provider && !discoveredProviders.some((d) => d.info.uuid === detail.info.uuid)) {
+      discoveredProviders.push(detail);
+    }
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+}
+function providerRdns(provider: Eip1193Provider): string | undefined {
+  ensureProviderDiscovery();
+  const found = discoveredProviders.find((d) => d.provider === provider);
+  if (found) return found.info.rdns;
+  if (window.okxwallet === provider) return "com.okex.wallet";
+  return undefined;
 }
 
 declare global {
@@ -36,13 +82,20 @@ declare global {
   }
 }
 
-function getWalletProvider(): Eip1193Provider | undefined {
+function getWalletProvider(preferredRdns?: string): Eip1193Provider | undefined {
+  ensureProviderDiscovery();
+  const rdns = preferredRdns ?? readSavedWallet().rdns;
+  if (rdns) {
+    const match = discoveredProviders.find((d) => d.info.rdns === rdns);
+    if (match) return match.provider;
+    if (rdns === "com.okex.wallet" && window.okxwallet) return window.okxwallet;
+  }
   if (window.okxwallet) return window.okxwallet;
   const providers = window.ethereum?.providers;
   const okxProvider = providers?.find(
     (provider) => provider.isOkxWallet || provider.isOKXWallet
   );
-  return okxProvider ?? window.ethereum;
+  return okxProvider ?? window.ethereum ?? discoveredProviders[0]?.provider;
 }
 import {
   ArrowRight, ArrowUpRight, Check, ExternalLink, Menu, ShieldCheck, Sparkles, Wallet, X
@@ -260,7 +313,7 @@ function App() {
   const [uploadedKey, setUploadedKey] = useState("");
   const [retryNonce, setRetryNonce] = useState(0);
   const uploadSeq = useRef(0);
-  const [walletAddress, setWalletAddress] = useState("");
+  const [walletAddress, setWalletAddress] = useState(() => readSavedWallet().address);
   const [swapTarget, setSwapTarget] = useState<SwapTarget | null>(null);
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   useEffect(() => {
@@ -667,7 +720,7 @@ function App() {
       const accounts = await walletClient.requestAddresses();
       const chainId = await walletClient.getChainId();
       setWalletAddress(accounts[0] ?? "");
-      persistWallet(accounts[0] ?? "");
+      persistWallet(accounts[0] ?? "", providerRdns(provider));
       setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
     } catch (error) {
       setWalletStatus(error instanceof Error ? error.message : "Wallet connection cancelled");
@@ -680,12 +733,16 @@ function App() {
     setWalletStatus("Not connected");
   };
 
-  // Silent auto-reconnect after refresh: eth_accounts never opens a popup,
-  // it only returns accounts the site is already authorized for. Explicit
-  // Disconnect clears persistence, so a refresh after that stays disconnected.
+  // Silent auto-reconnect after refresh: the saved address shows as
+  // connected immediately, then eth_accounts (never a popup) verifies it
+  // against the SAME wallet that was connected before. A locked or
+  // slow-injecting wallet returns no accounts at first — retry for a few
+  // seconds and NEVER wipe persistence for that; only explicit
+  // Disconnect (or the wallet itself reporting no accounts) clears it.
   useEffect(() => {
     let cancelled = false;
     let provider: Eip1193Provider | undefined;
+    let listenersAttached = false;
     const onAccountsChanged = (accounts: string[]) => {
       const next = accounts?.[0] ?? "";
       setWalletAddress(next);
@@ -697,35 +754,37 @@ function App() {
       setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
     };
     (async () => {
-      let saved = "";
-      try {
-        const raw = window.localStorage.getItem(WALLET_STORAGE_KEY);
-        saved = raw ? (JSON.parse(raw).address ?? "") : "";
-      } catch { /* storage unavailable */ }
-      if (!saved) return;
-      for (let attempt = 0; attempt < 4 && !cancelled; attempt++) {
-        provider = getWalletProvider();
-        if (provider) break;
-        await new Promise((r) => setTimeout(r, 600));
-      }
-      if (!provider || cancelled) return;
-      provider.on?.("accountsChanged", onAccountsChanged as never);
-      provider.on?.("chainChanged", onChainChanged as never);
-      try {
-        const accounts = (await provider.request({ method: "eth_accounts" })) as string[];
-        if (cancelled || !accounts?.length) {
-          if (!cancelled && !accounts?.length) persistWallet("");
-          return;
+      const saved = readSavedWallet();
+      if (!saved.address) return;
+      setWalletAddress(saved.address);
+      setWalletStatus("Reconnecting wallet…");
+      for (let attempt = 0; attempt < 10 && !cancelled; attempt++) {
+        provider = getWalletProvider(saved.rdns);
+        if (provider && !listenersAttached) {
+          provider.on?.("accountsChanged", onAccountsChanged as never);
+          provider.on?.("chainChanged", onChainChanged as never);
+          listenersAttached = true;
         }
-        const chainIdHex = (await provider.request({ method: "eth_chainId" })) as string;
-        const chainId = parseInt(chainIdHex, 16);
-        if (cancelled) return;
-        setWalletAddress(accounts[0]);
-        persistWallet(accounts[0]);
-        setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
-      } catch {
-        if (!cancelled) persistWallet("");
+        if (provider) {
+          try {
+            const accounts = (await provider.request({ method: "eth_accounts" })) as string[];
+            if (cancelled) return;
+            if (accounts?.length) {
+              const chainIdHex = (await provider.request({ method: "eth_chainId" })) as string;
+              const chainId = parseInt(chainIdHex, 16);
+              if (cancelled) return;
+              setWalletAddress(accounts[0]);
+              persistWallet(accounts[0], providerRdns(provider));
+              setWalletStatus(chainId === 99901 ? "Connected · Elysium" : "Wrong network · Chain ID " + chainId);
+              return;
+            }
+          } catch { /* wallet locked or not ready yet; keep retrying */ }
+        }
+        await new Promise((r) => setTimeout(r, 700));
       }
+      // Wallet stayed locked/silent: keep the saved address shown as
+      // connected; signing actions will prompt the wallet to unlock.
+      if (!cancelled) setWalletStatus("Connected · Elysium");
     })();
     return () => {
       cancelled = true;
