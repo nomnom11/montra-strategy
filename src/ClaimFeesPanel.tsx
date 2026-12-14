@@ -13,6 +13,11 @@ import {
 import { ArrowDownUp, ArrowUpRight, Coins, RefreshCw, Wallet } from "lucide-react";
 import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
+import {
+  NotOfficialBadge,
+  detailLaunchedViaTrax,
+  shouldShowTraxNotOfficialBadge
+} from "./traxBadge";
 
 // Creator-fee claim paths, verified read-only on Elysium (14 Dec 2026):
 // - recipientKind "creator": hook.claim(poolId, to) selector 0x96c144f0,
@@ -84,6 +89,7 @@ type FeeRow = {
   holderEarned?: bigint; // holders kind: rewards this wallet can claim now
   holderWaiting?: bigint; // holders kind: fees waiting to start streaming
   holderBalance?: bigint; // holders kind: token balance of this wallet
+  launchedViaTrax: boolean; // platform 90/10 fee split fingerprint
 };
 
 type SplitterHit = { splitter: string; poolId: string; shareBps: number };
@@ -179,7 +185,8 @@ function rowFromDetail(detail: Record<string, unknown>, wallet: string, anyHolde
     quoteSymbol: String(quote.symbol ?? "HYPE"),
     quoteAddress: typeof quote.address === "string" ? quote.address : undefined,
     quoteDecimals: typeof quote.decimals === "number" ? quote.decimals : 18,
-    totalClaimable: totalClaimable > 0n ? totalClaimable : 0n
+    totalClaimable: totalClaimable > 0n ? totalClaimable : 0n,
+    launchedViaTrax: detailLaunchedViaTrax(detail)
   };
   if (kind === "creator" || kind === "wallet") {
     if (String(detail.recipient ?? "").toLowerCase() !== wallet.toLowerCase()) return null;
@@ -462,6 +469,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           <strong>{r.name}</strong>
           <span>
             ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
+            {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
           </span>
         </div>
         <span className="launch-badge">HOLDERS</span>
@@ -485,7 +493,8 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           className="swap-card-button"
           onClick={() => onSwap?.({
             address: r.token, symbol: r.symbol, name: r.name, logo: r.imageUrl,
-            quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress
+            quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress,
+            notOfficial: shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax })
           })}
         >
           <ArrowDownUp size={13} /> Swap
@@ -593,6 +602,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                     <span>
                       ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
                       {r.kind === "splitter" ? ` · your share ${r.shareBps / 100}%` : ""}
+                      {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
                     </span>
                   </div>
                   <span className="launch-badge">FEES</span>
@@ -615,7 +625,8 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                     className="swap-card-button"
                     onClick={() => onSwap?.({
                       address: r.token, symbol: r.symbol, name: r.name, logo: r.imageUrl,
-                      quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress
+                      quoteSymbol: r.quoteSymbol, quoteAddress: r.quoteAddress,
+                      notOfficial: shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, launchedViaTrax: r.launchedViaTrax })
                     })}
                   >
                     <ArrowDownUp size={13} /> Swap
