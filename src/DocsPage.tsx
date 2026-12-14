@@ -136,6 +136,16 @@ export default function DocsPage() {
             Montra hasn't indexed the launch yet. The card checks automatically and flips to LIVE
             once indexed. The token itself is already on-chain and tradable in its pool.
           </p>
+          <h4>What does the Not official badge mean?</h4>
+          <p>
+            A token whose name or symbol is TRAX and that was launched through
+            this website by a third party carries a <b>Not official</b> badge
+            in Markets, Your launches, Claim fees and Swap, and on its token
+            page. It is not the official TRAX token. A TRAX-named token
+            launched somewhere else does not get this badge here, so the
+            absence of a badge is not proof of authenticity — always verify
+            contract addresses from official TRAX channels.
+          </p>
           <h4>Is TRAX custodial?</h4>
           <p>
             No. The site never holds your keys or funds. Every launch, swap and claim is a
