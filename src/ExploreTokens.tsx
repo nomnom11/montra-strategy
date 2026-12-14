@@ -29,6 +29,7 @@ type ApiToken = {
   launchedAt?: number;
   totalFeePips?: number;
   recipientKind?: string;
+  creator?: string;
   graduation?: { stage?: string; progressBps?: number };
 };
 type LiveTrade = {
