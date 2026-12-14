@@ -141,7 +141,9 @@ export default function DocsPage() {
             A token whose name or symbol is TRAX and that was launched through
             this website by a third party carries a <b>Not official</b> badge
             in Markets, Your launches, Claim fees and Swap, and on its token
-            page. It is not the official TRAX token. A TRAX-named token
+            page. It is not the official TRAX token. The official TRAX token,
+            launched by the official TRAX deployer wallet, does not carry this
+            badge. A TRAX-named token
             launched somewhere else does not get this badge here, so the
             absence of a badge is not proof of authenticity — always verify
             contract addresses from official TRAX channels.
