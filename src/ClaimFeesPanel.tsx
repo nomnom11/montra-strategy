@@ -23,7 +23,7 @@ import {
 // - recipientKind "creator": hook.claim(poolId, to) selector 0x96c144f0,
 //   only the recipient wallet can call it; returns the claimable amount.
 //   Simulated from FND creator: returns 63360000000000 wei = creatorFees.
-// - recipientKind "splitter" (our launch split 90/10): the splitter clone
+// - recipientKind "splitter" (our launch split, now 99/1): the splitter clone
 //   must claim from the hook itself; splitter.distribute() (0xe4fc6b6d) is
 //   permissionless and pays every recipient their share. Simulated on the
 //   Blobcat/BLOB splitter: returns 660000000000000 = creatorFees, callable
@@ -89,7 +89,7 @@ type FeeRow = {
   holderEarned?: bigint; // holders kind: rewards this wallet can claim now
   holderWaiting?: bigint; // holders kind: fees waiting to start streaming
   holderBalance?: bigint; // holders kind: token balance of this wallet
-  launchedViaTrax: boolean; // platform 90/10 fee split fingerprint
+  launchedViaTrax: boolean; // platform fee split fingerprint
   creator: string;
 };
 
