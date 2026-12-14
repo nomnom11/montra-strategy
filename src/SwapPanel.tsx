@@ -13,6 +13,12 @@ import {
 import { ArrowDownUp, Check, Search } from "lucide-react";
 import { SUPPORTED_QUOTES } from "./LaunchConfigPanel";
 import { quoteLogo } from "./quoteLogos";
+import {
+  NotOfficialBadge,
+  detailLaunchedViaTrax,
+  shouldShowTraxNotOfficialBadge,
+  useTraxNotOfficialBadges
+} from "./traxBadge";
 
 // Swap path proven in Elysium Wallet: Montra router + hook, Uniswap v4 pools
 // keyed by (currency0, currency1, dynamic-fee flag 8388608, tick spacing 200,
@@ -56,6 +62,8 @@ type SwapToken = {
   name?: string;
   logo?: string;
   group: string;
+  recipientKind?: string;
+  notOfficial?: boolean;
 };
 
 type TokenInfo = {
@@ -99,6 +107,7 @@ export type SwapTarget = {
   logo?: string;
   quoteSymbol?: string;
   quoteAddress?: string;
+  notOfficial?: boolean;
 };
 
 // Resolve a card's quote to the canonical supported quote (HYPE = zero
@@ -148,7 +157,8 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
           symbol: initialTarget.symbol,
           name: initialTarget.name,
           logo: initialTarget.logo ?? quoteLogo(initialTarget.address),
-          group: "Token"
+          group: "Token",
+          notOfficial: initialTarget.notOfficial
         }
       : QUOTE_TOKENS.find((t) => t.symbol === "UNSEEN") ?? QUOTE_TOKENS[1]
   );
@@ -170,6 +180,15 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
   const [status, setStatus] = useState("");
   const [txHash, setTxHash] = useState("");
   const quoteSeq = useRef(0);
+  // Not official badge for TRAX-named tokens launched through this site.
+  const notOfficialBadges = useTraxNotOfficialBadges([
+    ...tokens,
+    fromToken,
+    toToken,
+    ...(pasteResult ? [pasteResult] : [])
+  ]);
+  const tokenNotOfficial = (t: SwapToken) =>
+    t.notOfficial === true || notOfficialBadges.has(t.address.toLowerCase());
 
   const decimalsOf = (t: SwapToken) =>
     t.address.toLowerCase() === ZERO ? 18 : decimalsMap[t.address.toLowerCase()] ?? 18;
@@ -203,7 +222,8 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
               symbol: t.symbol ?? "?",
               name: t.name,
               logo: t.imageUrl,
-              group: "Explore"
+              group: "Explore",
+              recipientKind: t.recipientKind
             });
           }
         }
@@ -379,7 +399,14 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
         const d = res.ok ? await res.json() : null;
         if (cancelled) return;
         if (d?.symbol) {
-          setPasteResult({ address: q, symbol: d.symbol, name: d.name, logo: d.imageUrl, group: "Pasted CA" });
+          setPasteResult({
+            address: q, symbol: d.symbol, name: d.name, logo: d.imageUrl, group: "Pasted CA",
+            recipientKind: d.recipientKind,
+            notOfficial: shouldShowTraxNotOfficialBadge({
+              address: q, name: d.name, symbol: d.symbol,
+              launchedViaTrax: detailLaunchedViaTrax(d)
+            })
+          });
           return;
         }
         const [symbol, name] = await Promise.all([
@@ -538,6 +565,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
         ? <img className="swap-token-logo" src={t.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
         : <span className="quote-initial">{t.symbol.slice(0, 1)}</span>}
       <b>{t.symbol}</b>
+      {tokenNotOfficial(t) ? <NotOfficialBadge compact /> : null}
       <span className="quote-change">{pickerSide === side ? "Close" : "Change"}</span>
     </button>
   );
@@ -607,6 +635,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                   ? <img className="swap-token-logo" src={toToken.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                   : <span className="quote-initial">{toToken.symbol.slice(0, 1)}</span>}
                 <b>{toToken.symbol}</b>
+                {tokenNotOfficial(toToken) ? <NotOfficialBadge compact /> : null}
               </span>
             ) : tokenButton(toToken, "to")}
             <input
@@ -638,6 +667,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                         ? <img className="segment-logo" src={pasteResult.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                         : <span className="quote-initial small">{pasteResult.symbol.slice(0, 1)}</span>}
                       {pasteResult.symbol}
+                      {tokenNotOfficial(pasteResult) ? <NotOfficialBadge compact /> : null}
                     </button>
                   </div>
                 </div>
@@ -660,6 +690,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                           ? <img className="segment-logo" src={t.logo} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                           : <span className="quote-initial small">{t.symbol.slice(0, 1)}</span>}
                         {t.symbol}
+                        {tokenNotOfficial(t) ? <NotOfficialBadge compact /> : null}
                       </button>
                     ))}
                   </div>
