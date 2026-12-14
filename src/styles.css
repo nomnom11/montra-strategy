@@ -1236,3 +1236,12 @@ img { max-width: 100%; }
 @media (max-width: 900px) {
   .detail-market-grid { grid-template-columns: 1fr; }
 }
+
+/* Holder rewards checker (Claim fees page) */
+.holder-checker { margin-top: 34px; padding: 22px; border: 1px solid var(--border, rgba(255,255,255,0.08)); border-radius: 16px; background: var(--surface, rgba(255,255,255,0.03)); }
+.holder-checker h3 { margin: 0 0 8px; font-size: 19px; }
+.holder-checker p { margin: 0 0 16px; opacity: 0.85; line-height: 1.6; max-width: 640px; }
+.holder-checker-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.holder-checker-row input { flex: 1 1 320px; min-width: 0; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border, rgba(255,255,255,0.14)); background: rgba(0,0,0,0.25); color: inherit; font: inherit; font-size: 14px; }
+.holder-checker-row input:focus { outline: none; border-color: rgba(23,217,174,0.55); }
+.holder-checker .launches-grid { margin-top: 4px; }
