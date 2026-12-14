@@ -1,6 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 
-// Docs (#docs) — accurate to what montra-strategy actually does today.
+// Docs (#docs) — accurate to what TRAX actually does today.
 const SECTIONS = [
   { id: "overview", label: "Overview" },
   { id: "launch", label: "Launch a token" },
@@ -18,7 +18,7 @@ export default function DocsPage() {
     <section className="docs-section">
       <a className="detail-back" href="#markets"><ArrowLeft size={15} /> Back to Markets</a>
       <div className="eyebrow">DOCUMENTATION</div>
-      <h2 className="docs-title">Montra Strategy docs.</h2>
+      <h2 className="docs-title">TRAX docs.</h2>
       <div className="docs-layout">
         <nav className="docs-nav" aria-label="Docs sections">
           {SECTIONS.map((s) => (
@@ -28,7 +28,7 @@ export default function DocsPage() {
         <article className="docs-body">
           <h3 id="docs-overview">Overview</h3>
           <p>
-            Montra Strategy is an independent launchpad interface on the Elysium network
+            TRAX is an independent launchpad interface on the Elysium network
             (Chain ID 99901, gas in HYPE). Tokens launched here are created through Montra's
             factory and trade in Montra pools — the same pools the Montra app trades. It is
             not an official Montra product. The site is non-custodial: your wallet signs every
@@ -70,7 +70,7 @@ export default function DocsPage() {
           <h3 id="docs-fees">Creator fees &amp; platform split</h3>
           <p>
             Your chosen fee tier is charged on trades in your pool. Creator fees from tokens
-            launched through Montra Strategy are split automatically: <b>90% to you, the creator,
+            launched through TRAX are split automatically: <b>90% to you, the creator,
             and 10% to the platform</b> (wallet <code>0x49c8a3823c5b0ef47b589c0ded492e55dd474de7</code>).
             This is disclosed on the launch form before you launch.
           </p>
@@ -136,7 +136,7 @@ export default function DocsPage() {
             Montra hasn't indexed the launch yet. The card checks automatically and flips to LIVE
             once indexed. The token itself is already on-chain and tradable in its pool.
           </p>
-          <h4>Is Montra Strategy custodial?</h4>
+          <h4>Is TRAX custodial?</h4>
           <p>
             No. The site never holds your keys or funds. Every launch, swap and claim is a
             transaction you approve in your own wallet, simulated before you're asked to sign.
