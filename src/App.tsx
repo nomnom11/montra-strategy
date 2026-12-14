@@ -162,13 +162,14 @@ function parseRoute(hash: string): Route {
 
 // Platform stats: OUR numbers only — tokens launched through Montra
 // TRAX (splitter fee recipients include the platform wallet; new launches 99/1).
-// Seeded with the 7 platform launches verified on-chain 14 Dec 2026 so
-// first paint is instant; an incremental splitter-init log scan from the
-// seed block (cached in localStorage) picks up new launches in background.
+// Seeded with the platform launches verified on-chain 14 Dec 2026 so first
+// paint is instant; an incremental splitter-init log scan from the seed
+// block (cached in localStorage) runs every 15 seconds and picks up new
+// launches live, and token details refresh on the same cadence.
 const PLATFORM_WALLET = TRAX_PLATFORM_WALLET;
 const SPLITTER_INIT_TOPIC =
   "0xd5070c73182c83e7d6d77fa17c41798eed9244146e6d8da29e93de4ed64b6b4f" as Hex;
-const PLATFORM_SEED_BLOCK = 24036626n;
+const PLATFORM_SEED_BLOCK = 24590490n;
 const PLATFORM_SEED: Array<{ splitter: string; token: string }> = [
   { splitter: "0x2d9a077f8d8e2d1b7aa0ba9769f7725258d3c02b", token: "0x18e1507b54f8658412112e87a05100d9ff5b78dd" },
   { splitter: "0x8e0ca8fc2a2988b968b6354f7b046342bd0637bd", token: "0x64b41adfd8c7a9751ca4ddee58d35c75d5841c69" },
@@ -177,6 +178,8 @@ const PLATFORM_SEED: Array<{ splitter: string; token: string }> = [
   { splitter: "0x60e15000396da69d0d42549286d7245a783773e0", token: "0x1c90c4bd051d4389e9e2e5dcae1cbf59410316f8" },
   { splitter: "0xd59611681d30f66a7b72e71e0cacff5ea352aff4", token: "0x46e2bc0d3955c9869691454cffda0545c9ad588a" },
   { splitter: "0x7dbe65eb3028a6adef1672e9de86f73bfc5568b6", token: "0x1eac9849bc782bc0fd37e271a013fc20a9776bb3" },
+  { splitter: "0x95b2cc4d4c7490a4a95f8833883a17c9eff97d3d", token: "0xc4a4bbbf659567aa0277796b43554c5e9a8564d6" },
+  { splitter: "0x6c6a30d5993e19012d7b58f1767cc10cb134b6c9", token: "0x5e0cc12ca89ae57ef2c27ff7b77a39d143d8e2a7" },
 ];
 
 type PlatformStatsData = {
@@ -198,8 +201,18 @@ function PlatformStats() {
       const raw = window.localStorage.getItem(cacheKey);
       if (raw) {
         const cached = JSON.parse(raw) as { block: string; hits: typeof hits };
-        if (Array.isArray(cached.hits) && cached.hits.length >= hits.length) hits = cached.hits;
-        if (cached.block) scannedBlock = BigInt(cached.block);
+        if (Array.isArray(cached.hits)) {
+          const known = new Set(hits.map((h) => h.splitter.toLowerCase()));
+          for (const h of cached.hits) {
+            if (h?.splitter && h?.token && !known.has(h.splitter.toLowerCase())) {
+              hits.push(h);
+              known.add(h.splitter.toLowerCase());
+            }
+          }
+        }
+        if (cached.block && BigInt(cached.block) > scannedBlock) {
+          scannedBlock = BigInt(cached.block);
+        }
       }
     } catch { /* storage unavailable */ }
 
@@ -226,7 +239,10 @@ function PlatformStats() {
       setStats({ tokens: hits.length, volume24hUsd, feesGeneratedUsd, feesClaimedUsd, trades });
     };
 
+    let scanning = false;
     const scanNew = async () => {
+      if (scanning || cancelled) return;
+      scanning = true;
       try {
         const chain = defineChain({
           id: 99901, name: "Elysium",
@@ -235,37 +251,56 @@ function PlatformStats() {
         });
         const client = createPublicClient({ chain, transport: http("https://rpc.elysium.kinetiq.xyz") });
         const head = await client.getBlockNumber();
-        if (head <= scannedBlock) return;
-        const logs = await client.getLogs({
-          fromBlock: scannedBlock + 1n, toBlock: head, topics: [SPLITTER_INIT_TOPIC]
-        } as never);
-        const seen = new Set(hits.map((h) => h.splitter.toLowerCase()));
         const abi = parseAbi(["function token() view returns (address)"]);
         let changed = false;
-        for (const log of logs as Array<{ address: string; data: string }>) {
-          if (seen.has(log.address.toLowerCase())) continue;
-          if (!log.data.toLowerCase().includes(PLATFORM_WALLET.slice(2))) continue;
+        // Chunked scan: a single getLogs over a long range can fail or time
+        // out in the browser, which would freeze the stats forever.
+        while (!cancelled && scannedBlock < head) {
+          const toBlock = scannedBlock + 50_000n > head ? head : scannedBlock + 50_000n;
+          const logs = await client.getLogs({
+            fromBlock: scannedBlock + 1n, toBlock, topics: [SPLITTER_INIT_TOPIC]
+          } as never);
+          const seen = new Set(hits.map((h) => h.splitter.toLowerCase()));
+          const seenTokens = new Set(hits.map((h) => h.token.toLowerCase()));
+          for (const log of logs as Array<{ address: string; data: string }>) {
+            if (seen.has(log.address.toLowerCase())) continue;
+            if (!log.data.toLowerCase().includes(PLATFORM_WALLET.slice(2))) continue;
+            try {
+              const token = await client.readContract({
+                address: log.address as Address, abi, functionName: "token"
+              }) as string;
+              if (seenTokens.has(token.toLowerCase())) continue;
+              hits.push({ splitter: log.address, token });
+              seen.add(log.address.toLowerCase());
+              seenTokens.add(token.toLowerCase());
+              changed = true;
+            } catch { /* skip unreadable splitter */ }
+          }
+          scannedBlock = toBlock;
           try {
-            const token = await client.readContract({
-              address: log.address as Address, abi, functionName: "token"
-            });
-            hits.push({ splitter: log.address, token: token as string });
-            seen.add(log.address.toLowerCase());
-            changed = true;
-          } catch { /* skip unreadable splitter */ }
+            window.localStorage.setItem(cacheKey, JSON.stringify({ block: scannedBlock.toString(), hits }));
+          } catch { /* storage unavailable */ }
         }
-        scannedBlock = head;
-        try {
-          window.localStorage.setItem(cacheKey, JSON.stringify({ block: head.toString(), hits }));
-        } catch { /* storage unavailable */ }
         if (changed && !cancelled) loadDetails();
-      } catch { /* seed/cached numbers stay */ }
+      } catch { /* keep current numbers; next 15s tick retries */ }
+      finally { scanning = false; }
     };
 
     loadDetails();
-    const scanTimer = window.setTimeout(scanNew, 1500);
-    const poll = window.setInterval(loadDetails, 60_000);
-    return () => { cancelled = true; window.clearTimeout(scanTimer); window.clearInterval(poll); };
+    const scanTimer = window.setTimeout(scanNew, 1000);
+    const poll = window.setInterval(() => {
+      if (document.hidden) return;
+      loadDetails();
+      scanNew();
+    }, 15_000);
+    const onVisible = () => { if (!document.hidden) { loadDetails(); scanNew(); } };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(scanTimer);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   const usd = (n?: number) =>
