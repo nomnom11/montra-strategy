@@ -70,9 +70,10 @@ export default function DocsPage() {
           <h3 id="docs-fees">Creator fees &amp; platform split</h3>
           <p>
             Your chosen fee tier is charged on trades in your pool. Creator fees from tokens
-            launched through TRAX are split automatically: <b>90% to you, the creator,
-            and 10% to the platform</b> (wallet <code>0x49c8a3823c5b0ef47b589c0ded492e55dd474de7</code>).
-            This is disclosed on the launch form before you launch.
+            launched through TRAX are split automatically: <b>99% to you, the creator,
+            and 1% to the platform</b> (wallet <code>0x49c8a3823c5b0ef47b589c0ded492e55dd474de7</code>).
+            This is disclosed on the launch form before you launch. Tokens launched
+            before this change keep the split they launched with.
           </p>
           <p>
             To collect, open <a href="#claim-fees">Claim fees</a> with the same wallet. It lists
@@ -165,7 +166,7 @@ export default function DocsPage() {
             <li><span>Montra factory</span><code>0x38D3ef3A06D18fA3286Fb5dEAfe611be725fcD15</code></li>
             <li><span>Montra hook</span><code>0x6b1216a40b65c83e9c9e18a562c446697b8cf8ec</code></li>
             <li><span>Montra router</span><code>0xc6e9a8e1a99023b67067b8a3605403b8d7b3a157</code></li>
-            <li><span>Platform fee wallet (10% split)</span><code>0x49c8a3823c5b0ef47b589c0ded492e55dd474de7</code></li>
+            <li><span>Platform fee wallet (1% split)</span><code>0x49c8a3823c5b0ef47b589c0ded492e55dd474de7</code></li>
             <li><span>Network</span><code>Elysium · Chain ID 99901 · RPC https://rpc.elysium.kinetiq.xyz</code></li>
           </ul>
         </article>
