@@ -7,9 +7,10 @@ import { ShieldAlert } from "lucide-react";
 //   1. its name or symbol is exactly TRAX (case-insensitive; TRΛX and
 //      $TRAX count too), and
 //   2. it was launched through this website. Every TRAX launch carries
-//      the platform fee split (creator 90% / platform wallet 10%), so a
-//      splitter whose recipients include the platform wallet at exactly
-//      1000 bps is the on-chain fingerprint of a launch made here.
+//      the platform fee split (creator 99% / platform wallet 1% for new
+//      launches; 90% / 10% before 14 Dec 2026), so a splitter whose
+//      recipients include the platform wallet at 100 or 1000 bps is the
+//      on-chain fingerprint of a launch made here.
 // Tokens named TRAX that were launched elsewhere are NOT badged.
 //
 // The official TRAX token has not launched yet. EL designated the wallet
@@ -18,6 +19,8 @@ import { ShieldAlert } from "lucide-react";
 // set to the launched contract address as a second, exact exemption.
 export const TRAX_PLATFORM_WALLET =
   "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7";
+export const TRAX_CREATOR_FEE_SHARE_BPS = 9900;
+export const TRAX_PLATFORM_FEE_SHARE_BPS = 100;
 export const OFFICIAL_TRAX_DEPLOYER_WALLET =
   "0x816df0bc5e73d972eb9bc69ae4629515ec8e74f0";
 const OFFICIAL_TRAX_TOKEN: string = "";
@@ -56,7 +59,7 @@ export function splitterLaunchedViaTrax(splitter: SplitterInfo): boolean {
   return recipients.some((recipient, i) => {
     if (recipient.toLowerCase() !== TRAX_PLATFORM_WALLET) return false;
     const share = splitter?.shares?.[i];
-    return share === undefined || Number(share) === 1000;
+    return share === undefined || Number(share) === 100 || Number(share) === 1000;
   });
 }
 
