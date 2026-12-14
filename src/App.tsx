@@ -752,6 +752,7 @@ function App() {
           <a href="#swap" className={page === "swap" ? "active" : ""}>Swap</a>
           <a href="#claim-fees" className={page === "claim-fees" ? "active" : ""}>Claim fees</a>
           <a href="#docs" className={page === "docs" ? "active" : ""}>Docs</a>
+          <a href="https://x.com/Traxkrdotfun" target="_blank" rel="noreferrer" aria-label="TRAX on X">𝕏</a>
         </nav>
         <div className="nav-actions">
           <span className="network-pill"><i /> Elysium</span>
@@ -990,6 +991,7 @@ function App() {
           <a href="#how-it-works">How it works</a>
         </nav>
         <div className="footer-links">
+          <a href="https://x.com/Traxkrdotfun" target="_blank" rel="noreferrer">𝕏 @Traxkrdotfun <ExternalLink size={13} /></a>
           <a href="https://montramarkets.xyz/docs" target="_blank" rel="noreferrer">Montra documentation <ExternalLink size={13} /></a>
           <a href="https://montramarkets.xyz/docs/build" target="_blank" rel="noreferrer">Builder docs <ExternalLink size={13} /></a>
           <span className="network-pill"><i /> Elysium · Chain ID 99901</span>
