@@ -294,6 +294,42 @@ export async function executeHolderAction(args: {
   return hash;
 }
 
+// Verify API claimable amounts on-chain. The API can lag after a claim made
+// anywhere (TRAX or Montra), still showing the old amount; the simulation
+// returns the true remaining amount. Zero on-chain + a positive API amount
+// means it was already claimed.
+async function enrichFeeRow(row: FeeRow, wallet: string): Promise<FeeRow> {
+  if (row.kind === "holders" || row.claimable === 0n) return row;
+  try {
+    const call = row.kind === "splitter" && row.splitter
+      ? { address: row.splitter as Address, abi: splitterAbi, functionName: "distribute" as const, args: [] as const }
+      : { address: HOOK, abi: hookAbi, functionName: "claim" as const, args: [row.poolId as Hex, wallet as Address] as const };
+    const { result } = await publicClient.simulateContract({
+      ...call,
+      account: wallet as Address
+    } as never);
+    const total = result as bigint;
+    if (total === 0n) {
+      return {
+        ...row,
+        claimed: true,
+        claimedAmount: row.creatorClaimed > 0n
+          ? (row.creatorClaimed * BigInt(row.shareBps)) / 10000n
+          : row.claimable,
+        claimable: 0n,
+        totalClaimable: 0n
+      };
+    }
+    return {
+      ...row,
+      totalClaimable: total,
+      claimable: (total * BigInt(row.shareBps)) / 10000n
+    };
+  } catch {
+    return row; // simulation unavailable: keep the API amount
+  }
+}
+
 // Reconcile a row with the persisted Claimed state. The API can lag after a
 // claim, so while creatorFees has not grown past the claim-time baseline the
 // row stays Claimed (claimable forced to 0) instead of offering the same
@@ -398,10 +434,12 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
       }
       const all = [...new Set([...creatorAddresses, ...splitterTokens].map((a) => a.toLowerCase()))];
       const details = await Promise.all(all.map(fetchTokenDetail));
-      const rawRows = details
+      const baseRows = details
         .map((d) => (d ? rowFromDetail(d, walletAddress) : null))
         .filter((r): r is FeeRow => r !== null);
-      await Promise.all(rawRows.filter((r) => r.kind === "holders").map((r) => enrichHolderRow(r, walletAddress)));
+      const rawRows = await Promise.all(baseRows.map((r) => r.kind === "holders"
+        ? enrichHolderRow(r, walletAddress)
+        : enrichFeeRow(r, walletAddress)));
       const records = readClaimedRecords();
       setClaimedRecords(records);
       const next = rawRows
