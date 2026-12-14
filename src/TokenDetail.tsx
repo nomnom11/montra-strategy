@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Check, Copy } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, Copy, ShieldAlert } from "lucide-react";
 import {
   createPublicClient, defineChain, formatUnits, http, parseAbi,
   type Address, type Hex
@@ -7,6 +7,11 @@ import {
 import SwapPanel, { type SwapTarget } from "./SwapPanel";
 import { executeFeeClaim } from "./ClaimFeesPanel";
 import { quoteLogo } from "./quoteLogos";
+import {
+  NotOfficialBadge,
+  shouldShowTraxNotOfficialBadge,
+  splitterLaunchedViaTrax
+} from "./traxBadge";
 
 // Token detail page (#token/<address>), Montra-style layout in our design
 // system. Every number comes from the Montra API token detail + candles
@@ -1032,6 +1037,14 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
   const rewards = tokenAmount(detail?.rewardsReceived, detail?.quote?.decimals ?? 18);
   const change = num(detail?.change24hPct);
 
+  const notOfficial = detail
+    ? shouldShowTraxNotOfficialBadge({
+        address: detail.address,
+        name: detail.name,
+        symbol: detail.symbol,
+        launchedViaTrax: splitterLaunchedViaTrax(detail.splitter)
+      })
+    : false;
   const target: SwapTarget | null = detail
     ? {
         address: detail.address,
@@ -1039,7 +1052,8 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
         name: detail.name,
         logo: detail.imageUrl,
         quoteSymbol,
-        quoteAddress: detail.quote?.address
+        quoteAddress: detail.quote?.address,
+        notOfficial
       }
     : null;
 
@@ -1112,7 +1126,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
             : (detail.symbol ?? "?").slice(0, 1)}
         </div>
         <div className="detail-title">
-          <h2>{detail.name || "Unnamed token"} <span>${detail.symbol}</span></h2>
+          <h2>{detail.name || "Unnamed token"} <span>${detail.symbol}</span>{notOfficial ? <NotOfficialBadge /> : null}</h2>
           <p>
             pair {quoteLogo(detail.quote?.address) && <img className="quote-logo" src={quoteLogo(detail.quote?.address)} alt="" />}
             {quoteSymbol}
@@ -1128,6 +1142,17 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
           </a>
         </div>
       </div>
+
+      {notOfficial ? (
+        <div className="not-official-warning" role="note">
+          <ShieldAlert size={18} aria-hidden="true" />
+          <span>
+            <b>Not the official TRAX token.</b> This token uses the TRAX name
+            and was launched through this website by a third party. Always
+            verify contract addresses from official TRAX channels before trading.
+          </span>
+        </div>
+      ) : null}
 
       <div className="detail-layout">
         <div className="detail-main">
