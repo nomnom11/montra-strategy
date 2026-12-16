@@ -384,7 +384,9 @@ export default function ExploreTokens({ onSwap }: { onSwap?: (target: SwapTarget
           fresh.push({
             key,
             t: headTs - (head - parseInt(log.blockNumber, 16)) * 190,
-            isBuy: tokenDelta < 0n,
+            // PoolManager Swap amounts are the trader's delta: token amount
+            // positive = trader received the token (Buy), negative = Sell.
+            isBuy: tokenDelta > 0n,
             tokenSymbol: info.symbol,
             tokenAddress: info.token,
             imageUrl: info.imageUrl,
