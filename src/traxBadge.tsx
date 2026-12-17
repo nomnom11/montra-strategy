@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ShieldAlert } from "lucide-react";
+import { BadgeCheck, ShieldAlert } from "lucide-react";
 
 // TRAX impersonation badge.
 //
@@ -10,17 +10,17 @@ import { ShieldAlert } from "lucide-react";
 // on 14 Dec 2026 after a third-party TRAX token launched outside this site
 // appeared in Markets without a badge.
 //
-// The official TRAX token has not launched yet. EL designated the wallet
-// below as its official deployer: a TRAX-named token created by that wallet
-// is official and never carries the badge. OFFICIAL_TRAX_TOKEN can also be
-// set to the launched contract address as a second, exact exemption.
+// The official TRAX token launched 17 Dec 2026 from EL's designated
+// deployer wallet below. It carries the Official badge; every other
+// TRAX-named token carries Not official.
 export const TRAX_PLATFORM_WALLET =
   "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7";
 export const TRAX_CREATOR_FEE_SHARE_BPS = 9900;
 export const TRAX_PLATFORM_FEE_SHARE_BPS = 100;
 export const OFFICIAL_TRAX_DEPLOYER_WALLET =
   "0x816df0bc5e73d972eb9bc69ae4629515ec8e74f0";
-const OFFICIAL_TRAX_TOKEN: string = "";
+export const OFFICIAL_TRAX_TOKEN =
+  "0xae5716d840e8078410189807c515ee6503a55498";
 
 const API = "https://api.montramarkets.xyz";
 
@@ -45,7 +45,6 @@ export const isTraxNamed = (name?: string, symbol?: string) =>
   normalize(name) === "TRAX" || normalize(symbol) === "TRAX";
 
 export const isOfficialTraxToken = (address?: string) =>
-  OFFICIAL_TRAX_TOKEN !== "" &&
   (address ?? "").toLowerCase() === OFFICIAL_TRAX_TOKEN.toLowerCase();
 
 export const isOfficialTraxDeployer = (creator?: string) =>
@@ -79,6 +78,30 @@ export function shouldShowTraxNotOfficialBadge(args: {
     isTraxNamed(args.name, args.symbol) &&
     !isOfficialTraxToken(args.address) &&
     !isOfficialTraxDeployer(args.creator)
+  );
+}
+
+export function shouldShowTraxOfficialBadge(args: {
+  address?: string;
+  name?: string;
+  symbol?: string;
+  creator?: string;
+}): boolean {
+  return (
+    isOfficialTraxToken(args.address) ||
+    (isTraxNamed(args.name, args.symbol) && isOfficialTraxDeployer(args.creator))
+  );
+}
+
+export function OfficialBadge({ compact = false }: { compact?: boolean }) {
+  return (
+    <span
+      className={compact ? "official-badge compact" : "official-badge"}
+      title="The official TRAX token, launched by the official TRAX deployer."
+    >
+      <BadgeCheck size={compact ? 11 : 12} aria-hidden="true" />
+      Official
+    </span>
   );
 }
 
