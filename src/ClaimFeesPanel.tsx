@@ -29,11 +29,15 @@ import {
 // - recipientKind "creator": hook.claim(poolId, to) selector 0x96c144f0,
 //   only the recipient wallet can call it; returns the claimable amount.
 //   Simulated from FND creator: returns 63360000000000 wei = creatorFees.
-// - recipientKind "splitter" (our launch split, now 99/1): the splitter clone
-//   must claim from the hook itself; splitter.distribute() (0xe4fc6b6d) is
-//   permissionless and pays every recipient their share. Simulated on the
-//   Blobcat/BLOB splitter: returns 660000000000000 = creatorFees, callable
-//   from any address. This is how the platform wallet (10%) gets paid.
+// - recipientKind "splitter" (our launch split, now 99/1): claiming is TWO
+//   steps. splitter.distribute() (0xe4fc6b6d) only pulls fees from the hook
+//   into the splitter and credits each recipient in owed(address); it does
+//   NOT pay any wallet. splitter.collect(recipient, amount) (0x6b8357ac)
+//   then transfers that recipient's owed balance to their wallet. Verified
+//   live 17 Dec 2026 on the ELYS10/STOXA splitters: after distribute, the
+//   full creatorFees sat in the splitter as owed (creator + platform) and
+//   collect simulation returned exactly the owed amount. A claim is only
+//   complete after collect lands — never mark Claimed after distribute.
 // - recipientKind "holders": creator fees stream to holders pro rata over
 //   one hour. Holders claim on the token contract itself: earned(wallet)
 //   view + claimRewards() (selector 0x372500ab, verified against a real
@@ -68,8 +72,10 @@ const hookAbi = parseAbi([
 ]);
 const splitterAbi = parseAbi([
   "function distribute() returns (uint256)",
+  "function collect(address recipient, uint256 amount) returns (uint256)",
   "function token() view returns (address)",
-  "function owed(address) view returns (uint256)"
+  "function owed(address) view returns (uint256)",
+  "function totalOwed() view returns (uint256)"
 ]);
 const holderAbi = parseAbi([
   "function earned(address) view returns (uint256)",
@@ -101,6 +107,7 @@ type FeeRow = {
   creatorClaimed: bigint; // stats.creatorClaimed
   claimed?: boolean; // already claimed, no new fees since
   claimedAmount?: bigint;
+  claimableOnChain?: boolean; // claimable verified against the chain, not the API
 };
 
 type SplitterHit = { splitter: string; poolId: string; shareBps: number };
@@ -243,14 +250,42 @@ export async function executeFeeClaim(args: {
   const walletClient = createWalletClient({ chain: elysium, transport: custom(provider as never) });
   const chainId = await walletClient.getChainId();
   if (chainId !== 99901) throw new Error("Your wallet must be on the Elysium network (Chain ID 99901).");
-  const call = args.kind === "splitter" && args.splitter
-    ? { address: args.splitter as Address, abi: splitterAbi, functionName: "distribute" as const, args: [] as const }
-    : { address: HOOK, abi: hookAbi, functionName: "claim" as const, args: [args.poolId as Hex, args.walletAddress as Address] as const };
-  await publicClient.simulateContract({ ...call, account: args.walletAddress as Address } as never);
-  const hash = await walletClient.writeContract({ ...call, account: args.walletAddress as Address } as never);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error("The claim transaction failed on-chain.");
-  return hash;
+  const account = args.walletAddress as Address;
+  const sendAndWait = async (call: Record<string, unknown>): Promise<string> => {
+    await publicClient.simulateContract({ ...call, account } as never);
+    const hash = await walletClient.writeContract({ ...call, account } as never);
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") throw new Error("The claim transaction failed on-chain.");
+    return hash;
+  };
+  if (args.kind === "splitter" && args.splitter) {
+    const splitter = args.splitter as Address;
+    // Step 1: pull any fees still in the hook into the splitter. This only
+    // credits owed balances — no wallet is paid yet.
+    const { result: pending } = await publicClient.simulateContract({
+      address: splitter, abi: splitterAbi, functionName: "distribute", account
+    });
+    if ((pending as bigint) > 0n) {
+      await sendAndWait({ address: splitter, abi: splitterAbi, functionName: "distribute", args: [] });
+    }
+    // Step 2: collect this wallet's owed balance so it actually lands.
+    const owed = await publicClient.readContract({
+      address: splitter, abi: splitterAbi, functionName: "owed", args: [account]
+    }) as bigint;
+    if (owed === 0n) throw new Error("Nothing owed to this wallet on-chain.");
+    const hash = await sendAndWait({
+      address: splitter, abi: splitterAbi, functionName: "collect", args: [account, owed]
+    });
+    const remaining = await publicClient.readContract({
+      address: splitter, abi: splitterAbi, functionName: "owed", args: [account]
+    }) as bigint;
+    if (remaining >= owed) throw new Error("Collect did not pay out — fees are still owed on-chain.");
+    return hash;
+  }
+  return sendAndWait({
+    address: HOOK, abi: hookAbi, functionName: "claim",
+    args: [args.poolId as Hex, account]
+  });
 }
 
 async function enrichHolderRow(row: FeeRow, wallet: string): Promise<FeeRow> {
@@ -299,13 +334,48 @@ export async function executeHolderAction(args: {
 // returns the true remaining amount. Zero on-chain + a positive API amount
 // means it was already claimed.
 async function enrichFeeRow(row: FeeRow, wallet: string): Promise<FeeRow> {
-  if (row.kind === "holders" || row.claimable === 0n) return row;
+  if (row.kind === "holders") return row;
+  // Splitter rows are always checked on-chain: after distribute() the API
+  // reports creatorFees fully claimed while the money still sits in the
+  // splitter as owed, so an API claimable of 0 must not hide it.
+  if (row.kind !== "splitter" && row.claimable === 0n) return row;
   try {
-    const call = row.kind === "splitter" && row.splitter
-      ? { address: row.splitter as Address, abi: splitterAbi, functionName: "distribute" as const, args: [] as const }
-      : { address: HOOK, abi: hookAbi, functionName: "claim" as const, args: [row.poolId as Hex, wallet as Address] as const };
+    if (row.kind === "splitter" && row.splitter) {
+      const splitter = row.splitter as Address;
+      const [owed, totalOwed, pending] = await Promise.all([
+        publicClient.readContract({
+          address: splitter, abi: splitterAbi, functionName: "owed", args: [wallet as Address]
+        }) as Promise<bigint>,
+        publicClient.readContract({
+          address: splitter, abi: splitterAbi, functionName: "totalOwed"
+        }) as Promise<bigint>,
+        publicClient.simulateContract({
+          address: splitter, abi: splitterAbi, functionName: "distribute", account: wallet as Address
+        }).then((r) => r.result as bigint)
+      ]);
+      const claimable = owed + (pending * BigInt(row.shareBps)) / 10000n;
+      if (claimable === 0n) {
+        return {
+          ...row,
+          claimed: true,
+          claimedAmount: row.creatorClaimed > 0n
+            ? (row.creatorClaimed * BigInt(row.shareBps)) / 10000n
+            : row.claimable,
+          claimable: 0n,
+          totalClaimable: 0n,
+          claimableOnChain: true
+        };
+      }
+      return {
+        ...row,
+        totalClaimable: totalOwed + pending,
+        claimable,
+        claimableOnChain: true
+      };
+    }
     const { result } = await publicClient.simulateContract({
-      ...call,
+      address: HOOK, abi: hookAbi, functionName: "claim",
+      args: [row.poolId as Hex, wallet as Address],
       account: wallet as Address
     } as never);
     const total = result as bigint;
@@ -317,13 +387,15 @@ async function enrichFeeRow(row: FeeRow, wallet: string): Promise<FeeRow> {
           ? (row.creatorClaimed * BigInt(row.shareBps)) / 10000n
           : row.claimable,
         claimable: 0n,
-        totalClaimable: 0n
+        totalClaimable: 0n,
+        claimableOnChain: true
       };
     }
     return {
       ...row,
       totalClaimable: total,
-      claimable: (total * BigInt(row.shareBps)) / 10000n
+      claimable: (total * BigInt(row.shareBps)) / 10000n,
+      claimableOnChain: true
     };
   } catch {
     return row; // simulation unavailable: keep the API amount
@@ -346,6 +418,9 @@ function applyClaimedState(
     }
     return row;
   }
+  // Money verified on-chain as still claimable (e.g. owed in the splitter
+  // after an earlier distribute) always wins over a stale Claimed record.
+  if (row.claimableOnChain && row.claimable > 0n) return row;
   const record = getClaimedRecord(wallet, row.token, "fees", records);
   if (!record) {
     // Claimed elsewhere (e.g. on Montra): nothing left, but fees were paid.
