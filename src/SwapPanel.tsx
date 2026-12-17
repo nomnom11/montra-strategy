@@ -15,6 +15,8 @@ import { SUPPORTED_QUOTES } from "./LaunchConfigPanel";
 import { quoteLogo } from "./quoteLogos";
 import {
   NotOfficialBadge,
+  OfficialBadge,
+  isOfficialTraxToken,
   detailLaunchedViaTrax,
   shouldShowTraxNotOfficialBadge,
   useTraxNotOfficialBadges
@@ -568,7 +570,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
         ? <img className="swap-token-logo" src={t.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
         : <span className="quote-initial">{t.symbol.slice(0, 1)}</span>}
       <b>{t.symbol}</b>
-      {tokenNotOfficial(t) ? <NotOfficialBadge compact /> : null}
+      {isOfficialTraxToken(t.address) ? <OfficialBadge compact /> : tokenNotOfficial(t) ? <NotOfficialBadge compact /> : null}
       <span className="quote-change">{pickerSide === side ? "Close" : "Change"}</span>
     </button>
   );
@@ -638,7 +640,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                   ? <img className="swap-token-logo" src={toToken.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                   : <span className="quote-initial">{toToken.symbol.slice(0, 1)}</span>}
                 <b>{toToken.symbol}</b>
-                {tokenNotOfficial(toToken) ? <NotOfficialBadge compact /> : null}
+                {isOfficialTraxToken(toToken.address) ? <OfficialBadge compact /> : tokenNotOfficial(toToken) ? <NotOfficialBadge compact /> : null}
               </span>
             ) : tokenButton(toToken, "to")}
             <input
@@ -670,7 +672,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                         ? <img className="segment-logo" src={pasteResult.logo} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                         : <span className="quote-initial small">{pasteResult.symbol.slice(0, 1)}</span>}
                       {pasteResult.symbol}
-                      {tokenNotOfficial(pasteResult) ? <NotOfficialBadge compact /> : null}
+                      {isOfficialTraxToken(pasteResult.address) ? <OfficialBadge compact /> : tokenNotOfficial(pasteResult) ? <NotOfficialBadge compact /> : null}
                     </button>
                   </div>
                 </div>
@@ -693,7 +695,7 @@ export default function SwapPanel({ walletAddress, onConnect, getProvider, initi
                           ? <img className="segment-logo" src={t.logo} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                           : <span className="quote-initial small">{t.symbol.slice(0, 1)}</span>}
                         {t.symbol}
-                        {tokenNotOfficial(t) ? <NotOfficialBadge compact /> : null}
+                        {isOfficialTraxToken(t.address) ? <OfficialBadge compact /> : tokenNotOfficial(t) ? <NotOfficialBadge compact /> : null}
                       </button>
                     ))}
                   </div>
