@@ -9,7 +9,9 @@ import { executeFeeClaim } from "./ClaimFeesPanel";
 import { quoteLogo } from "./quoteLogos";
 import {
   NotOfficialBadge,
+  OfficialBadge,
   shouldShowTraxNotOfficialBadge,
+  shouldShowTraxOfficialBadge,
   splitterLaunchedViaTrax
 } from "./traxBadge";
 import {
@@ -1107,6 +1109,14 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
         launchedViaTrax: splitterLaunchedViaTrax(detail.splitter)
       })
     : false;
+  const official = detail
+    ? shouldShowTraxOfficialBadge({
+        address: detail.address,
+        name: detail.name,
+        symbol: detail.symbol,
+        creator: detail.creator
+      })
+    : false;
   const target: SwapTarget | null = detail
     ? {
         address: detail.address,
@@ -1188,7 +1198,7 @@ export default function TokenDetail({ address, walletAddress, onConnect, getProv
             : (detail.symbol ?? "?").slice(0, 1)}
         </div>
         <div className="detail-title">
-          <h2>{detail.name || "Unnamed token"} <span>${detail.symbol}</span>{notOfficial ? <NotOfficialBadge /> : null}</h2>
+          <h2>{detail.name || "Unnamed token"} <span>${detail.symbol}</span>{official ? <OfficialBadge /> : notOfficial ? <NotOfficialBadge /> : null}</h2>
           <p>
             pair {quoteLogo(detail.quote?.address) && <img className="quote-logo" src={quoteLogo(detail.quote?.address)} alt="" />}
             {quoteSymbol}
