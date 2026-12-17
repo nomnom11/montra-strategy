@@ -556,8 +556,11 @@ function ActivityTabs({ address, quoteSymbol, quoteDecimals, quoteUsd, tokenSymb
 //   NOT lifetime for "wallet" kind (MONTRA: fees < claimed while on-chain
 //   claimable is 13,441 KNTQ), so it is only a fallback if simulation fails.
 // - Earned so far = Claimed + Claimable now.
-// - Split tokens: each recipient's claimable = total × share (owed() is 0
-//   until distribute() pulls fees from the hook, verified on Blobcat).
+// - Split tokens: distribute() only pulls fees from the hook into the
+//   splitter and credits owed(address) — it pays nobody. Claimable now =
+//   totalOwed + distribute simulation; this wallet's claimable = its owed
+//   balance + its share of the pending simulation. The claim itself runs
+//   distribute (if pending) then collect(wallet, owed) so funds land.
 // - Holders kind: fees stream to holders; claimable now is honestly 0.
 const HOOK = "0x6b1216a40b65c83e9c9e18a562c446697b8cf8ec" as Address;
 const PLATFORM_WALLET = "0x49c8a3823c5b0ef47b589c0ded492e55dd474de7";
@@ -571,7 +574,11 @@ const feeClient = createPublicClient({
   transport: http("https://rpc.elysium.kinetiq.xyz")
 });
 const hookClaimAbi = parseAbi(["function claim(bytes32 poolId, address to) returns (uint256)"]);
-const splitterDistributeAbi = parseAbi(["function distribute() returns (uint256)"]);
+const splitterDistributeAbi = parseAbi([
+  "function distribute() returns (uint256)",
+  "function owed(address) view returns (uint256)",
+  "function totalOwed() view returns (uint256)"
+]);
 
 function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClaimed }: {
   detail: Detail;
@@ -588,6 +595,8 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
   const creatorFees = BigInt(detail.stats?.creatorFees ?? "0");
   const [claimedRecord, setClaimedRecord] = useState<ClaimedRecord | null>(null);
   const [claimable, setClaimable] = useState<bigint | null>(null);
+  const [pendingTotal, setPendingTotal] = useState<bigint>(0n);
+  const [myOwed, setMyOwed] = useState<bigint>(0n);
   const [claiming, setClaiming] = useState(false);
   const [status, setStatus] = useState("");
   const [txHash, setTxHash] = useState("");
@@ -612,13 +621,29 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
         if (kind === "holders") {
           value = 0n;
         } else if (kind === "splitter" && detail.splitter?.address) {
-          const { result } = await feeClient.simulateContract({
-            address: detail.splitter.address as Address,
-            abi: splitterDistributeAbi,
-            functionName: "distribute",
-            account: "0x0000000000000000000000000000000000000001" as Address
-          });
-          value = result as bigint;
+          const splitter = detail.splitter.address as Address;
+          const [pending, totalOwed, owed] = await Promise.all([
+            feeClient.simulateContract({
+              address: splitter,
+              abi: splitterDistributeAbi,
+              functionName: "distribute",
+              account: "0x0000000000000000000000000000000000000001" as Address
+            }).then((r) => r.result as bigint),
+            feeClient.readContract({
+              address: splitter, abi: splitterDistributeAbi, functionName: "totalOwed"
+            }) as Promise<bigint>,
+            walletAddress
+              ? feeClient.readContract({
+                  address: splitter, abi: splitterDistributeAbi,
+                  functionName: "owed", args: [walletAddress as Address]
+                }) as Promise<bigint>
+              : Promise.resolve(0n)
+          ]);
+          if (!cancelled) {
+            setPendingTotal(pending);
+            setMyOwed(owed);
+          }
+          value = totalOwed + pending;
         } else if (detail.poolId && detail.recipient) {
           const { result } = await feeClient.simulateContract({
             address: HOOK,
@@ -646,7 +671,7 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
       document.removeEventListener("visibilitychange", onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.address, detail.stats?.creatorFees, detail.stats?.creatorClaimed, kind]);
+  }, [detail.address, detail.stats?.creatorFees, detail.stats?.creatorClaimed, kind, walletAddress]);
 
   const earned = claimable === null ? null : claimed + claimable;
   const fmt = (raw: bigint | null) => {
@@ -690,17 +715,15 @@ function CreatorFeesCard({ detail, walletAddress, onConnect, getProvider, onClai
     ? recipients.find((r) => r.address.toLowerCase() === walletAddress.toLowerCase())
     : undefined;
   const myClaimable = claimable !== null && myShare
-    ? (claimable * BigInt(myShare.shareBps)) / 10000n
+    ? kind === "splitter"
+      ? myOwed + (pendingTotal * BigInt(myShare.shareBps)) / 10000n
+      : (claimable * BigInt(myShare.shareBps)) / 10000n
     : 0n;
-  // Claimed state: this wallet already claimed and no new fees have accrued
-  // beyond the claim-time baseline (or the API shows fees fully claimed).
-  let baselineFees = 0n;
-  try { baselineFees = BigInt(claimedRecord?.baselineFees ?? "0"); } catch { baselineFees = 0n; }
-  const claimedStatus = kind !== "holders" && !!myShare && claimable !== null && (
-    claimedRecord
-      ? claimable === 0n || creatorFees <= baselineFees
-      : claimable === 0n && claimed > 0n
-  );
+  // Claimed state: nothing is claimable on-chain for this wallet and fees
+  // were paid before. On-chain claimable always wins over a stale record
+  // (e.g. owed sitting in the splitter after an earlier distribute).
+  const claimedStatus = kind !== "holders" && !!myShare && claimable !== null &&
+    myClaimable === 0n && (claimed > 0n || !!claimedRecord);
   const canClaim = kind !== "holders" && !!myShare && myClaimable > 0n && !claimedStatus;
   const displayClaimable = claimedStatus ? 0n : claimable;
 
