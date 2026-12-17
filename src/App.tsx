@@ -166,7 +166,7 @@ function parseRoute(hash: string): Route {
 // paint is instant; an incremental splitter-init log scan from the seed
 // block (cached in localStorage) runs every minute and picks up new
 // launches live, and token details refresh on the same cadence with
-// cache-busting so the numbers never sit on a stale browser/API copy.
+// cache: "no-store" so numbers never sit on a stale browser copy.
 const PLATFORM_WALLET = TRAX_PLATFORM_WALLET;
 const SPLITTER_INIT_TOPIC =
   "0xd5070c73182c83e7d6d77fa17c41798eed9244146e6d8da29e93de4ed64b6b4f" as Hex;
@@ -181,6 +181,7 @@ const PLATFORM_SEED: Array<{ splitter: string; token: string }> = [
   { splitter: "0x7dbe65eb3028a6adef1672e9de86f73bfc5568b6", token: "0x1eac9849bc782bc0fd37e271a013fc20a9776bb3" },
   { splitter: "0x95b2cc4d4c7490a4a95f8833883a17c9eff97d3d", token: "0xc4a4bbbf659567aa0277796b43554c5e9a8564d6" },
   { splitter: "0x6c6a30d5993e19012d7b58f1767cc10cb134b6c9", token: "0x5e0cc12ca89ae57ef2c27ff7b77a39d143d8e2a7" },
+  { splitter: "0xd11b237b218efb66419376e849af1424757d068e", token: "0xae5716d840e8078410189807c515ee6503a55498" },
 ];
 
 type PlatformStatsData = {
@@ -222,8 +223,10 @@ function PlatformStats() {
       const details = await Promise.all(
         hits.map(async (h) => {
           try {
+            // No cache-busting query param: the Montra API rejects
+            // unrecognized keys with HTTP 400, which zeroed the stats.
             const r = await fetch(
-              `https://api.montramarkets.xyz/api/tokens/${h.token.toLowerCase()}?t=${Date.now()}`,
+              `https://api.montramarkets.xyz/api/tokens/${h.token.toLowerCase()}`,
               { cache: "no-store" }
             );
             return r.ok ? await r.json() : null;
@@ -231,6 +234,8 @@ function PlatformStats() {
         })
       );
       if (cancelled) return;
+      // A failed refresh must never wipe good numbers back to zero.
+      if (details.every((d) => !d)) return;
       let volume24hUsd = 0, feesGeneratedUsd = 0, feesClaimedUsd = 0, trades = 0;
       for (const d of details) {
         if (!d) continue;
