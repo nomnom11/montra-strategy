@@ -164,8 +164,9 @@ function parseRoute(hash: string): Route {
 // TRAX (splitter fee recipients include the platform wallet; new launches 99/1).
 // Seeded with the platform launches verified on-chain 14 Dec 2026 so first
 // paint is instant; an incremental splitter-init log scan from the seed
-// block (cached in localStorage) runs every 15 seconds and picks up new
-// launches live, and token details refresh on the same cadence.
+// block (cached in localStorage) runs every minute and picks up new
+// launches live, and token details refresh on the same cadence with
+// cache-busting so the numbers never sit on a stale browser/API copy.
 const PLATFORM_WALLET = TRAX_PLATFORM_WALLET;
 const SPLITTER_INIT_TOPIC =
   "0xd5070c73182c83e7d6d77fa17c41798eed9244146e6d8da29e93de4ed64b6b4f" as Hex;
@@ -192,6 +193,7 @@ type PlatformStatsData = {
 
 function PlatformStats() {
   const [stats, setStats] = useState<PlatformStatsData | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   useEffect(() => {
     let cancelled = false;
     const cacheKey = "montra-strategy.platformStats.v1";
@@ -220,7 +222,10 @@ function PlatformStats() {
       const details = await Promise.all(
         hits.map(async (h) => {
           try {
-            const r = await fetch(`https://api.montramarkets.xyz/api/tokens/${h.token.toLowerCase()}`);
+            const r = await fetch(
+              `https://api.montramarkets.xyz/api/tokens/${h.token.toLowerCase()}?t=${Date.now()}`,
+              { cache: "no-store" }
+            );
             return r.ok ? await r.json() : null;
           } catch { return null; }
         })
@@ -237,6 +242,7 @@ function PlatformStats() {
         feesClaimedUsd += (Number(d.stats?.creatorClaimed ?? 0) / 10 ** dec) * usd;
       }
       setStats({ tokens: hits.length, volume24hUsd, feesGeneratedUsd, feesClaimedUsd, trades });
+      setUpdatedAt(new Date());
     };
 
     let scanning = false;
@@ -282,7 +288,7 @@ function PlatformStats() {
           } catch { /* storage unavailable */ }
         }
         if (changed && !cancelled) loadDetails();
-      } catch { /* keep current numbers; next 15s tick retries */ }
+      } catch { /* keep current numbers; next 1-minute tick retries */ }
       finally { scanning = false; }
     };
 
@@ -292,7 +298,7 @@ function PlatformStats() {
       if (document.hidden) return;
       loadDetails();
       scanNew();
-    }, 15_000);
+    }, 60_000);
     const onVisible = () => { if (!document.hidden) { loadDetails(); scanNew(); } };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -321,7 +327,9 @@ function PlatformStats() {
     : null;
   return (
     <section className="platform-stats" aria-label="TRAX platform statistics">
-      <div className="eyebrow platform-stats-eyebrow">ON TRAX</div>
+      <div className="eyebrow platform-stats-eyebrow">
+        ON TRAX{updatedAt ? ` · updated ${updatedAt.toLocaleTimeString("en-GB")} · auto-refresh 1 min` : ""}
+      </div>
       <div className="global-stats">
         {cells
           ? cells.map((c) => (
