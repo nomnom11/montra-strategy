@@ -144,7 +144,8 @@ export default function DocsPage() {
             badge in Markets, Your launches, Claim fees and Swap, and on its
             token page — wherever it was launched. It is not the official
             TRAX token. The official TRAX token, launched by the official
-            TRAX deployer wallet, does not carry this badge. Always verify
+            TRAX deployer wallet, carries an <b>Official</b> badge instead.
+            Always verify
             contract addresses from official TRAX channels before trading.
           </p>
           <h4>Is TRAX custodial?</h4>
