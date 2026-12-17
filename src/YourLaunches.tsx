@@ -4,6 +4,8 @@ import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
 import {
   NotOfficialBadge,
+  OfficialBadge,
+  isOfficialTraxToken,
   shouldShowTraxNotOfficialBadge,
   useTraxNotOfficialBadges
 } from "./traxBadge";
@@ -212,7 +214,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 </div>
                 <div className="launch-card-title">
                   <strong>{l.name || "Unnamed token"}</strong>
-                  <span>${l.symbol} · pair {l.quote}{shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, creator: l.creator || walletAddress, launchedViaTrax: true }) ? <> <NotOfficialBadge compact /></> : null}</span>
+                  <span>${l.symbol} · pair {l.quote}{isOfficialTraxToken(l.token) ? <> <OfficialBadge compact /></> : shouldShowTraxNotOfficialBadge({ address: l.token, name: l.name, symbol: l.symbol, creator: l.creator || walletAddress, launchedViaTrax: true }) ? <> <NotOfficialBadge compact /></> : null}</span>
                 </div>
                 <span className="launch-badge indexing">INDEXING</span>
               </div>
@@ -247,7 +249,7 @@ export default function YourLaunches({ walletAddress, localLaunches, refreshKey,
                 </div>
                 <div className="launch-card-title">
                   <strong>{t.name || "Unnamed token"}</strong>
-                  <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}{isNotOfficial(t) ? <> <NotOfficialBadge compact /></> : null}</span>
+                  <span>${t.symbol} · pair {quoteLogo(t.quote?.address) ? <img className="quote-logo" src={quoteLogo(t.quote?.address)} alt="" /> : null}{t.quote?.symbol ?? "HYPE"}{isOfficialTraxToken(t.address) ? <> <OfficialBadge compact /></> : isNotOfficial(t) ? <> <NotOfficialBadge compact /></> : null}</span>
                 </div>
                 <span className="launch-badge">LIVE</span>
               </div>
