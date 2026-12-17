@@ -15,6 +15,8 @@ import type { SwapTarget } from "./SwapPanel";
 import { quoteLogo } from "./quoteLogos";
 import {
   NotOfficialBadge,
+  OfficialBadge,
+  isOfficialTraxToken,
   detailLaunchedViaTrax,
   shouldShowTraxNotOfficialBadge
 } from "./traxBadge";
@@ -692,7 +694,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
           <strong>{r.name}</strong>
           <span>
             ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
-            {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
+            {isOfficialTraxToken(r.token) ? <> <OfficialBadge compact /></> : shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
           </span>
         </div>
         <span className="launch-badge">HOLDERS</span>
@@ -829,7 +831,7 @@ export default function ClaimFeesPanel({ walletAddress, onConnect, getProvider, 
                     <span>
                       ${r.symbol} · pair {quoteLogo(r.quoteAddress) ? <img className="quote-logo" src={quoteLogo(r.quoteAddress)} alt="" /> : null}{r.quoteSymbol}
                       {r.kind === "splitter" ? ` · your share ${r.shareBps / 100}%` : ""}
-                      {shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
+                      {isOfficialTraxToken(r.token) ? <> <OfficialBadge compact /></> : shouldShowTraxNotOfficialBadge({ address: r.token, name: r.name, symbol: r.symbol, creator: r.creator, launchedViaTrax: r.launchedViaTrax }) ? <> <NotOfficialBadge compact /></> : null}
                     </span>
                   </div>
                   <span className="launch-badge">FEES</span>
